@@ -1,0 +1,55 @@
+# 1. BASIC PROJECT INFORMATION
+# 'name' is the internal identifier for this package.
+name: munch_repository
+# 'description' is a short summary of what this code does.
+description: The Repository layer that manages Firebase Authentication and munch Data.
+# 'publish_to: none' ensures you don't accidentally upload your code to the public pub.dev website.
+publish_to: 'none'
+version: 0.0.1
+
+# 2. COMPATIBILITY
+# This defines which version of the Dart language your code can use.
+environment:
+  sdk: '>=3.1.0 <4.0.0'
+
+# 3. EXTERNAL TOOLS (DEPENDENCIES)
+# These are the "power-ups" you are adding to your app.
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Firebase Auth: Handles Login, Sign-up, Logout, and Password Resets.
+  firebase_auth: ^4.16.0
+
+  # Cloud Firestore: Your "NoSQL" database where user profiles and data are stored.
+  cloud_firestore: ^4.9.2
+
+  # RxDart: Adds advanced "Streams" capabilities to Dart. 
+  # Use this to listen to user changes (e.g., automatically logging a user out if their account is deleted).
+  rxdart: ^0.27.7
+
+  # --- OPTIONAL TOOLS (Uncomment by removing the '#' when needed) ---
+  
+  # Equatable: Makes it easy to compare two "User" objects to see if they are the same.
+  # equatable: ^2.0.5
+
+  # Firebase Storage: Use this later if you want users to upload profile pictures (.jpg/.png).
+  # firebase_storage: ^11.6.0
+
+# 4. DEVELOPMENT TOOLS
+# These tools only run on your EliteBook during coding; they are NOT included in the final app.
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  # Flutter Lints: Acts like a "Grammar Checker" for your code to keep it clean and professional.
+  flutter_lints: ^2.0.0
+
+# 5. FLUTTER SPECIFIC SETTINGS
+flutter:
+  # Enables Google's "Material Design" icons and buttons.
+  uses-material-design: true
+
+  # --- ASSETS SECTION ---
+  # REMINDER: This is where you register your images so Flutter can see them.
+  # assets:
+  #   - assets/images/
