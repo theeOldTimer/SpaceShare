@@ -3,13 +3,10 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    
-    // ADDED FOR FIREBASE:
-    id("com.google.gms.google-services")
 }
 
 android {
-    namespace = "com.example.munch_flutter_project"
+    namespace = "com.example.spaceshare_project"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -23,11 +20,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.munch_flutter_project"
-        
-        // UPDATED: Firebase requires at least 21
-        minSdk = flutter.minSdkVersion 
-        
+        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        applicationId = "com.example.spaceshare_project"
+        // You can update the following values to match your application needs.
+        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -35,6 +32,8 @@ android {
 
     buildTypes {
         release {
+            // TODO: Add your own signing config for the release build.
+            // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

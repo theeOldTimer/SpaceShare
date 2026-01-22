@@ -1,16 +1,17 @@
 name: user_repository
-description: The Repo that handles users
+description: The Repo that handles users for SpaceShare
 publish_to: 'none'
 version: 0.0.1
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  # Matching your main project's SDK for compatibility
+  sdk: ^3.10.7
 
 dependencies:
   flutter:
     sdk: flutter
   
-  # Core logic and data packages
+  # Core logic and data packages - Versions synced with main project
   equatable: ^2.0.5
   firebase_auth: ^5.0.0
   firebase_core: ^3.0.0
@@ -19,7 +20,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^2.0.0
+  # Updated to match typical Flutter 3.10+ projects
+  flutter_lints: ^3.0.0
 
 flutter:
   uses-material-design: true

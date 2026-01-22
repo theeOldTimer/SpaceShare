@@ -1,20 +1,19 @@
-import '../entities/entities.dart';
+import '../entities/entities.dart'; // Ensure you export the entity
 
 class MyUser {
-  final String userId; // Add 'final'
-  final String email;  // Add 'final'
-  final String name;   // Add 'final'
+  final String userId;
+  final String email;
+  final String name;
 
-  const MyUser({       // Add 'const' here
+  const MyUser({
     required this.userId,
     required this.email,
     required this.name,
   });
-  
+
   static const empty = MyUser(userId: '', email: '', name: '');
-  // ... rest of your code ...
 
-
+  // Converts Model to Entity to be sent to Firestore
   MyUserEntity toEntity() {
     return MyUserEntity(
       userId: userId,
@@ -23,6 +22,7 @@ class MyUser {
     );
   }
 
+  // Converts Entity back to Model for the BLoC/UI
   static MyUser fromEntity(MyUserEntity entity) {
     return MyUser(
       userId: entity.userId,

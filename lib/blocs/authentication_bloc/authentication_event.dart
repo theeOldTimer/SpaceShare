@@ -7,7 +7,7 @@ abstract class AuthenticationEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-// 1. Triggered when the app starts or user status changes
+/// Triggered automatically when the Firebase Auth session changes
 class AuthenticationUserChanged extends AuthenticationEvent {
   final MyUser? user; 
   const AuthenticationUserChanged(this.user);
@@ -16,7 +16,7 @@ class AuthenticationUserChanged extends AuthenticationEvent {
   List<Object?> get props => [user];
 }
 
-// 2. Added: Triggered when user clicks "Sign In"
+/// Triggered when the user clicks the "Sign In" button
 class SignInRequired extends AuthenticationEvent {
   final String email;
   final String password;
@@ -27,7 +27,7 @@ class SignInRequired extends AuthenticationEvent {
   List<Object?> get props => [email, password];
 }
 
-// 3. Added: Triggered when user clicks "Sign Up"
+/// Triggered when the user clicks the "Create Account" button
 class SignUpRequired extends AuthenticationEvent {
   final MyUser user;
   final String password;
@@ -38,7 +38,7 @@ class SignUpRequired extends AuthenticationEvent {
   List<Object?> get props => [user, password];
 }
 
-// 4. Added: Triggered when user clicks "Log Out"
+/// Triggered when the user clicks the "Log Out" button
 class SignOutRequired extends AuthenticationEvent {
   const SignOutRequired();
 }

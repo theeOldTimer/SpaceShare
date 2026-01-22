@@ -4,21 +4,21 @@ enum AuthenticationStatus { authenticated, unauthenticated, unknown }
 
 class AuthenticationState extends Equatable {
   final AuthenticationStatus status;
-  final MyUser? user; // CHANGED: Must be MyUser? (from your package)
+  final MyUser? user;
 
   const AuthenticationState._({
     this.status = AuthenticationStatus.unknown,
     this.user,
   });
 
-  // State when we don't know if the user is logged in yet
+  /// The initial state when the app is first opening
   const AuthenticationState.unknown() : this._();
 
-  // State when the user is successfully logged in
-  const AuthenticationState.authenticated(MyUser user) // CHANGED: Use MyUser
+  /// State used when Firebase confirms a valid user session
+  const AuthenticationState.authenticated(MyUser user)
       : this._(status: AuthenticationStatus.authenticated, user: user);
 
-  // State when the user is logged out
+  /// State used when there is no user logged in
   const AuthenticationState.unauthenticated()
       : this._(status: AuthenticationStatus.unauthenticated);
 
