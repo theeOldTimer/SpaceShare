@@ -3,7 +3,6 @@ description: "A new Flutter project."
 publish_to: 'none'
 version: 1.0.0+1
 
-# 1. FIXED: Added the required SDK constraint
 environment:
   sdk: '>=3.10.7 <4.0.0'
 
@@ -15,16 +14,20 @@ dependencies:
   flutter_bloc: ^8.1.0
   equatable: ^2.0.5
 
-  # Firebase Suite
-  firebase_auth: ^5.0.0
-  firebase_core: ^3.0.0
-  cloud_firestore: ^5.0.0
-  
+  # Firebase Suite (Updated to compatible versions)
+  firebase_core: ^3.10.1
+  firebase_auth: ^5.4.1
+  cloud_firestore: ^5.6.2
+  firebase_storage: ^12.4.10 
+
   # UI & Fonts
   google_fonts: ^6.2.1
   cupertino_icons: ^1.0.8
 
-  # 2. FIXED: Proper indentation for local path
+  # Image Handling
+  image_picker: ^1.0.7
+
+  # Local Repositories
   user_repository:
     path: packages/user_repository
 
@@ -33,6 +36,9 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^3.0.0
 
-# ADD THIS SECTION AT THE VERY BOTTOM:
 flutter:
   uses-material-design: true
+
+  # Asset Registration
+  assets:
+    - assets/images/logo.png
