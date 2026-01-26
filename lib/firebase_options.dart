@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
 /// Default [FirebaseOptions] for use with your Firebase apps.
 ///
@@ -55,7 +56,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     // REPLACED: Use the key found in google-services.json
-    apiKey: 'AIzaSyBw6n06vnhH62KlgKLYKTz-T1LdJtT3aWc', 
+    apiKey: 'AIzaSyBw6n06vnhH62KlgKLYKTz-T1LdJtT3aWc',
     appId: '1:606855003021:android:7afb7dd7021b61e0155bc4',
     messagingSenderId: '606855003021',
     projectId: 'munch-app-7cb68',

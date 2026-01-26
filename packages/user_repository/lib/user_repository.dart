@@ -8,3 +8,4 @@ export 'src/models/booking.dart'; // Add this line
 export 'src/models/models.dart';
 export 'src/user_repo.dart';
 export 'src/firebase_user_repo.dart';
+export 'src/models/property.dart';

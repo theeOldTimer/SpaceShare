@@ -1,16 +1,22 @@
 import 'dart:developer';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../user_repository.dart';
 
 class FirebaseUserRepo implements UserRepository {
   final FirebaseAuth _firebaseAuth;
+  final GoogleSignIn _googleSignIn = GoogleSignIn();
+
+  // Collections
   final usersCollection = FirebaseFirestore.instance.collection('users');
   final bookingsCollection = FirebaseFirestore.instance.collection('bookings');
+  final propertiesCollection = FirebaseFirestore.instance.collection(
+    'properties',
+  );
 
-  FirebaseUserRepo({
-    FirebaseAuth? firebaseAuth,
-  }) : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance;
+  FirebaseUserRepo({FirebaseAuth? firebaseAuth})
+    : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance;
 
   @override
   Stream<MyUser?> get user {
@@ -26,16 +32,55 @@ class FirebaseUserRepo implements UserRepository {
       } catch (e) {
         log("Error fetching user log: $e");
       }
-      return MyUser(userId: firebaseUser.uid, email: firebaseUser.email ?? '', name: '');
+      return MyUser(
+        userId: firebaseUser.uid,
+        email: firebaseUser.email ?? '',
+        name: '',
+      );
     });
   }
 
   @override
   Future<void> signIn(String email, String password) async {
     try {
-      await _firebaseAuth.signInWithEmailAndPassword(email: email, password: password);
+      await _firebaseAuth.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
     } catch (e) {
       log(e.toString());
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> signInWithGoogle() async {
+    try {
+      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
+      if (googleUser == null) return;
+
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
+      final AuthCredential credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      UserCredential userCredential = await _firebaseAuth.signInWithCredential(
+        credential,
+      );
+
+      final doc = await usersCollection.doc(userCredential.user!.uid).get();
+      if (!doc.exists) {
+        MyUser newUser = MyUser(
+          userId: userCredential.user!.uid,
+          email: userCredential.user!.email ?? '',
+          name: userCredential.user!.displayName ?? '',
+        );
+        await setUserData(newUser);
+      }
+    } catch (e) {
+      log("Google Sign-In Error: $e");
       rethrow;
     }
   }
@@ -72,12 +117,12 @@ class FirebaseUserRepo implements UserRepository {
     }
   }
 
+  // --- BOOKING METHODS ---
+
   @override
   Future<void> createBooking(Booking booking) async {
     try {
-      await bookingsCollection
-          .doc(booking.bookingId)
-          .set(booking.toDocument());
+      await bookingsCollection.doc(booking.bookingId).set(booking.toDocument());
       log("Booking Log created: ${booking.bookingId}");
     } catch (e) {
       log("Booking Error: $e");
@@ -85,11 +130,9 @@ class FirebaseUserRepo implements UserRepository {
     }
   }
 
-  // FIXED: Added getBookings to retrieve logs for a specific user
   @override
   Future<List<Booking>> getBookings(String userId) async {
     try {
-      // We filter by 'userId' to ensure users only see their own logs
       final snapshot = await bookingsCollection
           .where('userId', isEqualTo: userId)
           .orderBy('bookingDate', descending: true)
@@ -103,18 +146,86 @@ class FirebaseUserRepo implements UserRepository {
           userName: data['userName'] ?? '',
           spaceName: data['spaceName'] ?? '',
           price: data['price'] ?? '',
-          // Firestore stores dates as Timestamps, so we convert to DateTime
           bookingDate: (data['bookingDate'] as Timestamp).toDate(),
         );
       }).toList();
     } catch (e) {
       log("Error fetching bookings: $e");
-      return []; // Return empty list on error to prevent UI crash
+      return [];
+    }
+  }
+
+  // --- PROPERTY LISTING METHODS ---
+
+  @override
+  Future<void> createProperty(Property property) async {
+    try {
+      await propertiesCollection
+          .doc(property.propertyId)
+          .set(property.toDocument());
+      log("Property Listed: ${property.name}");
+    } catch (e) {
+      log("Create Property Error: $e");
+      rethrow;
     }
   }
 
   @override
+  Future<List<Property>> getMyProperties(String ownerId) async {
+    try {
+      final snapshot = await propertiesCollection
+          .where('ownerId', isEqualTo: ownerId)
+          .get();
+
+      return snapshot.docs.map((doc) {
+        return Property.fromDocument(doc.data());
+      }).toList();
+    } catch (e) {
+      log("Error fetching my properties: $e");
+      return [];
+    }
+  }
+
+  @override
+  Future<void> updateProperty(Property property) async {
+    try {
+      await propertiesCollection
+          .doc(property.propertyId)
+          .update(property.toDocument());
+      log("Property Updated: ${property.propertyId}");
+    } catch (e) {
+      log("Update Property Error: $e");
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> deleteProperty(String propertyId) async {
+    try {
+      await propertiesCollection.doc(propertyId).delete();
+      log("Property Deleted: $propertyId");
+    } catch (e) {
+      log("Delete Property Error: $e");
+      rethrow;
+    }
+  }
+
+  // --- AUTH UTILS ---
+
+  @override
   Future<void> logOut() async {
     await _firebaseAuth.signOut();
+    await _googleSignIn.signOut();
+  }
+
+  @override
+  Future<void> resetPassword(String email) async {
+    try {
+      await _firebaseAuth.sendPasswordResetEmail(email: email);
+      log("Password reset email sent to: $email");
+    } catch (e) {
+      log("Reset Password Error: ${e.toString()}");
+      rethrow;
+    }
   }
 }

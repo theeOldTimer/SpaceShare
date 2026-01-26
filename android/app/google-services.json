@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "262471921102",
+    "project_id": "space-share-32baf",
+    "storage_bucket": "space-share-32baf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:262471921102:android:ce269e1b277cbd83480f9f",
+        "android_client_info": {
+          "package_name": "com.example.spaceshare_project"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD28MabeAiArOPiaSGGqruJfmvQ0xtlu_s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
