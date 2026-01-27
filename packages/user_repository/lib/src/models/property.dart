@@ -10,9 +10,9 @@ class Property {
   final String location;
   final List<String> imageUrls;
   final bool isAvailable;
-  
+
   // Extra features for your listings
-  final int views; 
+  final int views;
   final DateTime? createdAt;
 
   Property({
@@ -59,8 +59,8 @@ class Property {
       imageUrls: List<String>.from(doc['imageUrls'] ?? []),
       isAvailable: doc['isAvailable'] ?? true,
       views: doc['views'] ?? 0,
-      createdAt: doc['createdAt'] != null 
-          ? (doc['createdAt'] as Timestamp).toDate() 
+      createdAt: doc['createdAt'] != null
+          ? (doc['createdAt'] as Timestamp).toDate()
           : null,
     );
   }

@@ -48,7 +48,7 @@ class FirebaseUserRepo implements UserRepository {
         password: password,
       );
     } catch (e) {
-      log(e.toString());
+      log("SignIn Error: $e");
       rethrow;
     }
   }
@@ -57,7 +57,10 @@ class FirebaseUserRepo implements UserRepository {
   Future<void> signInWithGoogle() async {
     try {
       final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) return;
+
+      if (googleUser == null) {
+        throw Exception("Google Sign-In was canceled by the user.");
+      }
 
       final GoogleSignInAuthentication googleAuth =
           await googleUser.authentication;
@@ -88,21 +91,26 @@ class FirebaseUserRepo implements UserRepository {
   @override
   Future<MyUser> signUp(MyUser myUser, String password) async {
     try {
-      UserCredential user = await _firebaseAuth.createUserWithEmailAndPassword(
-        email: myUser.email,
-        password: password,
-      );
+      // 1. Create the user in Firebase Auth
+      UserCredential userCredential = await _firebaseAuth
+          .createUserWithEmailAndPassword(
+            email: myUser.email,
+            password: password,
+          );
 
+      // 2. Assign the generated UID to our user model
       myUser = MyUser(
-        userId: user.user!.uid,
+        userId: userCredential.user!.uid,
         email: myUser.email,
         name: myUser.name,
       );
 
+      // 3. Save the extra data (name, etc) to Firestore
       await setUserData(myUser);
+
       return myUser;
     } catch (e) {
-      log(e.toString());
+      log("SignUp Error in Repo: $e");
       rethrow;
     }
   }
@@ -112,7 +120,7 @@ class FirebaseUserRepo implements UserRepository {
     try {
       await usersCollection.doc(user.userId).set(user.toEntity().toDocument());
     } catch (e) {
-      log(e.toString());
+      log("SetUserData Error: $e");
       rethrow;
     }
   }
@@ -123,7 +131,6 @@ class FirebaseUserRepo implements UserRepository {
   Future<void> createBooking(Booking booking) async {
     try {
       await bookingsCollection.doc(booking.bookingId).set(booking.toDocument());
-      log("Booking Log created: ${booking.bookingId}");
     } catch (e) {
       log("Booking Error: $e");
       rethrow;
@@ -163,7 +170,6 @@ class FirebaseUserRepo implements UserRepository {
       await propertiesCollection
           .doc(property.propertyId)
           .set(property.toDocument());
-      log("Property Listed: ${property.name}");
     } catch (e) {
       log("Create Property Error: $e");
       rethrow;
@@ -177,9 +183,9 @@ class FirebaseUserRepo implements UserRepository {
           .where('ownerId', isEqualTo: ownerId)
           .get();
 
-      return snapshot.docs.map((doc) {
-        return Property.fromDocument(doc.data());
-      }).toList();
+      return snapshot.docs
+          .map((doc) => Property.fromDocument(doc.data()))
+          .toList();
     } catch (e) {
       log("Error fetching my properties: $e");
       return [];
@@ -192,7 +198,6 @@ class FirebaseUserRepo implements UserRepository {
       await propertiesCollection
           .doc(property.propertyId)
           .update(property.toDocument());
-      log("Property Updated: ${property.propertyId}");
     } catch (e) {
       log("Update Property Error: $e");
       rethrow;
@@ -203,14 +208,11 @@ class FirebaseUserRepo implements UserRepository {
   Future<void> deleteProperty(String propertyId) async {
     try {
       await propertiesCollection.doc(propertyId).delete();
-      log("Property Deleted: $propertyId");
     } catch (e) {
       log("Delete Property Error: $e");
       rethrow;
     }
   }
-
-  // --- AUTH UTILS ---
 
   @override
   Future<void> logOut() async {
@@ -222,9 +224,8 @@ class FirebaseUserRepo implements UserRepository {
   Future<void> resetPassword(String email) async {
     try {
       await _firebaseAuth.sendPasswordResetEmail(email: email);
-      log("Password reset email sent to: $email");
     } catch (e) {
-      log("Reset Password Error: ${e.toString()}");
+      log("Reset Password Error: $e");
       rethrow;
     }
   }
