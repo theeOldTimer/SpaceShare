@@ -4,15 +4,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:user_repository/user_repository.dart';
 import 'package:spaceshare_project/blocs/authentication_bloc/authentication_bloc.dart';
 import 'package:spaceshare_project/screens/home/home_screen.dart';
-// Adjust this import path to match your actual WelcomeScreen file location
 import 'package:spaceshare_project/screens/auth/welcome_screen.dart';
 import 'package:spaceshare_project/firebase_options.dart';
+import 'package:spaceshare_project/services/booking_service.dart';
 
 void main() async {
-  // Ensures Flutter is fully initialized before starting Firebase
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize Firebase with Options
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
@@ -21,22 +18,23 @@ void main() async {
     debugPrint("Firebase initialization failed: $e");
   }
 
-  // Create the repository instance
   final userRepository = FirebaseUserRepo();
-
   runApp(MyApp(userRepository: userRepository));
 }
 
 class MyApp extends StatelessWidget {
   final UserRepository userRepository;
-
   const MyApp({super.key, required this.userRepository});
 
   @override
   Widget build(BuildContext context) {
-    return RepositoryProvider.value(
-      value: userRepository,
+    return MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider.value(value: userRepository),
+        RepositoryProvider(create: (context) => BookingService()),
+      ],
       child: BlocProvider(
+        // FIXED: Removed the .currentUser getter that didn't exist
         create: (context) => AuthenticationBloc(userRepository: userRepository),
         child: MaterialApp(
           title: 'Space Share',
@@ -45,7 +43,6 @@ class MyApp extends StatelessWidget {
             colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigoAccent),
             useMaterial3: true,
           ),
-          // Switches between Home and Welcome screen automatically based on Auth State
           home: BlocBuilder<AuthenticationBloc, AuthenticationState>(
             builder: (context, state) {
               if (state.status == AuthenticationStatus.authenticated) {

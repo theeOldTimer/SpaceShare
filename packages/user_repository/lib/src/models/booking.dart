@@ -7,6 +7,8 @@ class Booking {
   final String spaceName;
   final String price;
   final DateTime bookingDate;
+  final String status;
+  final String? checkoutRequestId;
 
   Booking({
     required this.bookingId,
@@ -15,9 +17,10 @@ class Booking {
     required this.spaceName,
     required this.price,
     required this.bookingDate,
+    this.status = 'pending',
+    this.checkoutRequestId,
   });
 
-  // Convert to Map for Firestore
   Map<String, dynamic> toDocument() {
     return {
       'bookingId': bookingId,
@@ -26,10 +29,11 @@ class Booking {
       'spaceName': spaceName,
       'price': price,
       'bookingDate': bookingDate,
+      'status': status,
+      'checkoutRequestId': checkoutRequestId,
     };
   }
 
-  // Create Booking object from Firestore document
   static Booking fromDocument(Map<String, dynamic> doc) {
     return Booking(
       bookingId: doc['bookingId'] ?? '',
@@ -37,7 +41,10 @@ class Booking {
       userName: doc['userName'] ?? '',
       spaceName: doc['spaceName'] ?? '',
       price: doc['price'] ?? '',
+      // This line works now because of the import
       bookingDate: (doc['bookingDate'] as Timestamp).toDate(),
+      status: doc['status'] ?? 'pending',
+      checkoutRequestId: doc['checkoutRequestId'],
     );
   }
 }

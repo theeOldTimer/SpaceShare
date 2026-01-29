@@ -3,7 +3,7 @@ import 'models/booking.dart';
 import 'models/property.dart';
 
 abstract class UserRepository {
-  /// Stream that emits the current user whenever the authentication state changes.
+  /// Stream that emits the current user whenever the auth state or Firestore doc changes.
   Stream<MyUser?> get user;
 
   /// Standard Email/Password registration.
@@ -15,31 +15,33 @@ abstract class UserRepository {
   /// Standard Email/Password login.
   Future<void> signIn(String email, String password);
 
-  /// Triggers the Google Sign-In flow (OAuth2) and authenticates with Firebase.
+  /// Triggers Google Sign-In and authenticates with Firebase.
   Future<void> signInWithGoogle();
 
-  /// Signs the user out of both Firebase and Google.
+  /// Signs the user out of Firebase and Google.
   Future<void> logOut();
 
   /// Sends a password reset email via Firebase.
   Future<void> resetPassword(String email);
 
-  /// Creates a new booking record in the database.
+  /// Updates the user's password (requires recent login).
+  Future<void> updatePassword(String newPassword);
+
+  /// Creates a new booking record.
   Future<void> createBooking(Booking booking);
 
-  /// Retrieves a list of bookings associated with a specific user ID.
+  /// Retrieves bookings associated with a specific user ID.
   Future<List<Booking>> getBookings(String userId);
-  // Add these to your abstract class UserRepository:
 
-/// Add a new property listing
-Future<void> createProperty(Property property);
+  /// Add a new property listing.
+  Future<void> createProperty(Property property);
 
-/// Get all properties listed by a specific user (the owner)
-Future<List<Property>> getMyProperties(String ownerId);
+  /// Get properties listed by a specific owner.
+  Future<List<Property>> getMyProperties(String ownerId);
 
-/// Delete a property listing
-Future<void> deleteProperty(String propertyId);
+  /// Delete a property listing.
+  Future<void> deleteProperty(String propertyId);
 
-/// Update property details (Price, Description, etc.)
-Future<void> updateProperty(Property property);
+  /// Update property details.
+  Future<void> updateProperty(Property property);
 }

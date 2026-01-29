@@ -17,11 +17,22 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
   final nameController = TextEditingController();
+  final phoneController = TextEditingController(); // ADDED: Phone Controller
   final _formKey = GlobalKey<FormState>();
 
   bool signUpRequired = false;
   bool obscurePassword = true;
   bool agreedToTerms = false;
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    confirmPasswordController.dispose();
+    nameController.dispose();
+    phoneController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,141 +52,166 @@ class _SignUpScreenState extends State<SignUpScreen> {
       },
       child: Form(
         key: _formKey,
-        child: Padding(
-          padding: const EdgeInsets.all(25.0),
-          child: Column(
-            children: [
-              const SizedBox(height: 20),
-              TextFormField(
-                controller: nameController,
-                style: const TextStyle(color: Colors.white),
-                decoration: _inputDecoration("User Name", Icons.person_outline),
-                validator: (val) =>
-                    val!.isEmpty ? 'Please enter your name' : null,
-              ),
-              const SizedBox(height: 15),
-              TextFormField(
-                controller: emailController,
-                style: const TextStyle(color: Colors.white),
-                decoration: _inputDecoration("Email", Icons.email_outlined),
-                validator: (val) => val!.isEmpty ? 'Please enter email' : null,
-              ),
-              const SizedBox(height: 15),
-              TextFormField(
-                controller: passwordController,
-                obscureText: obscurePassword,
-                style: const TextStyle(color: Colors.white),
-                decoration: _inputDecoration("Password", Icons.lock_outline)
-                    .copyWith(
-                      suffixIcon: IconButton(
-                        onPressed: () =>
-                            setState(() => obscurePassword = !obscurePassword),
-                        icon: Icon(
-                          obscurePassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                          color: Colors.white54,
-                        ),
-                      ),
-                    ),
-                validator: (val) => val!.length < 6 ? 'Min 6 chars' : null,
-              ),
-              const SizedBox(height: 15),
-              TextFormField(
-                controller: confirmPasswordController,
-                obscureText: obscurePassword,
-                style: const TextStyle(color: Colors.white),
-                decoration: _inputDecoration(
-                  "Confirm Password",
-                  Icons.lock_reset_outlined,
-                ),
-                validator: (val) => val != passwordController.text
-                    ? 'Passwords do not match'
-                    : null,
-              ),
-              const SizedBox(height: 10),
-              Theme(
-                data: ThemeData(unselectedWidgetColor: Colors.white54),
-                child: CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: agreedToTerms,
-                  onChanged: (val) => setState(() => agreedToTerms = val!),
-                  title: const Text(
-                    "I agree to Terms",
-                    style: TextStyle(color: Colors.white, fontSize: 14),
+        child: SingleChildScrollView(
+          // Added scroll view to prevent overflow with new field
+          child: Padding(
+            padding: const EdgeInsets.all(25.0),
+            child: Column(
+              children: [
+                const SizedBox(height: 20),
+                TextFormField(
+                  controller: nameController,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: _inputDecoration(
+                    "User Name",
+                    Icons.person_outline,
                   ),
-                  activeColor: Colors.indigoAccent,
-                  controlAffinity: ListTileControlAffinity.leading,
+                  validator: (val) =>
+                      val!.isEmpty ? 'Please enter your name' : null,
                 ),
-              ),
-              const SizedBox(height: 20),
-              if (!signUpRequired)
-                Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      height: 55,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          if (_formKey.currentState!.validate() &&
-                              agreedToTerms) {
-                            setState(() => signUpRequired = true);
-                            MyUser myUser = MyUser(
-                              userId: '',
-                              email: emailController.text.trim(),
-                              name: nameController.text.trim(),
-                            );
-                            context.read<AuthenticationBloc>().add(
-                              SignUpRequired(
-                                myUser,
-                                passwordController.text.trim(),
-                              ),
-                            );
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.indigoAccent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(15),
+                const SizedBox(height: 15),
+                // --- ADDED: PHONE NUMBER FIELD ---
+                TextFormField(
+                  controller: phoneController,
+                  style: const TextStyle(color: Colors.white),
+                  keyboardType: TextInputType.phone,
+                  decoration: _inputDecoration(
+                    "Phone Number",
+                    Icons.phone_outlined,
+                  ),
+                  validator: (val) =>
+                      val!.isEmpty ? 'Please enter your phone number' : null,
+                ),
+                const SizedBox(height: 15),
+                TextFormField(
+                  controller: emailController,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: _inputDecoration("Email", Icons.email_outlined),
+                  validator: (val) =>
+                      val!.isEmpty ? 'Please enter email' : null,
+                ),
+                const SizedBox(height: 15),
+                TextFormField(
+                  controller: passwordController,
+                  obscureText: obscurePassword,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: _inputDecoration("Password", Icons.lock_outline)
+                      .copyWith(
+                        suffixIcon: IconButton(
+                          onPressed: () => setState(
+                            () => obscurePassword = !obscurePassword,
+                          ),
+                          icon: Icon(
+                            obscurePassword
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                            color: Colors.white54,
                           ),
                         ),
-                        child: const Text(
-                          "Create Account",
-                          style: TextStyle(color: Colors.white, fontSize: 18),
-                        ),
                       ),
+                  validator: (val) => val!.length < 6 ? 'Min 6 chars' : null,
+                ),
+                const SizedBox(height: 15),
+                TextFormField(
+                  controller: confirmPasswordController,
+                  obscureText: obscurePassword,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: _inputDecoration(
+                    "Confirm Password",
+                    Icons.lock_reset_outlined,
+                  ),
+                  validator: (val) => val != passwordController.text
+                      ? 'Passwords do not match'
+                      : null,
+                ),
+                const SizedBox(height: 10),
+                Theme(
+                  data: ThemeData(unselectedWidgetColor: Colors.white54),
+                  child: CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: agreedToTerms,
+                    onChanged: (val) => setState(() => agreedToTerms = val!),
+                    title: const Text(
+                      "I agree to Terms",
+                      style: TextStyle(color: Colors.white, fontSize: 14),
                     ),
-                    const SizedBox(height: 20),
-                    _buildGoogleButton(context),
-                    const SizedBox(height: 25),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text(
-                          "Already using SpaceShare? ",
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                        GestureDetector(
-                          onTap: widget
-                              .onSignInTap, // Uses callback to switch tabs
-                          child: const Text(
-                            "Login",
-                            style: TextStyle(
-                              color: Colors.indigoAccent,
-                              fontWeight: FontWeight.bold,
-                              decoration: TextDecoration.underline,
+                    activeColor: Colors.indigoAccent,
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                if (!signUpRequired)
+                  Column(
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        height: 55,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            if (_formKey.currentState!.validate() &&
+                                agreedToTerms) {
+                              setState(() => signUpRequired = true);
+                              // UPDATED: Including phone number in MyUser
+                              MyUser myUser = MyUser(
+                                userId: '',
+                                email: emailController.text.trim(),
+                                name: nameController.text.trim(),
+                                // Ensure your MyUser class/package supports this field
+                                phoneNumber: phoneController.text.trim(),
+                              );
+                              context.read<AuthenticationBloc>().add(
+                                SignUpRequired(
+                                  myUser,
+                                  passwordController.text.trim(),
+                                ),
+                              );
+                            }
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.indigoAccent,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(15),
                             ),
                           ),
+                          child: const Text(
+                            "Create Account",
+                            style: TextStyle(color: Colors.white, fontSize: 18),
+                          ),
                         ),
-                      ],
+                      ),
+                      const SizedBox(height: 20),
+                      _buildGoogleButton(context),
+                      const SizedBox(height: 25),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text(
+                            "Already using SpaceShare? ",
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                          GestureDetector(
+                            onTap: widget.onSignInTap,
+                            child: const Text(
+                              "Login",
+                              style: TextStyle(
+                                color: Colors.indigoAccent,
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                else
+                  const Center(
+                    child: CircularProgressIndicator(
+                      color: Colors.indigoAccent,
                     ),
-                  ],
-                )
-              else
-                const Center(
-                  child: CircularProgressIndicator(color: Colors.indigoAccent),
-                ),
-            ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),

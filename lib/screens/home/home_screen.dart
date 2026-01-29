@@ -37,7 +37,6 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   ];
 
-  // HELPER: Builds the stylish glass-effect buttons for the AppBar
   Widget _buildAppBarButton({
     required IconData icon,
     required VoidCallback onTap,
@@ -75,16 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
         "💰 Price: KSh ${space['price']}\n"
         "🔗 View: ${space['image']}\n\n"
         "Download SpaceShare to book now!";
-
     Share.share(content, subject: 'Check out this space!');
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text("Opening share options..."),
-        duration: Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
   Future<void> _pickImage(BuildContext context, ImageSource source) async {
@@ -149,9 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _spaceTile(BuildContext context, Map<String, dynamic> data) {
-    final bool isLiked = favoriteSpaces.any(
-      (element) => element['name'] == data['name'],
-    );
+    final bool isLiked = favoriteSpaces.any((e) => e['name'] == data['name']);
 
     return Card(
       elevation: 3,
@@ -286,8 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(
                   "SPACESHARE",
                   style: TextStyle(
-                    fontWeight:
-                        FontWeight.w900, // FIXED: Changed from .black to .w900
+                    fontWeight: FontWeight.w900,
                     fontSize: 22,
                     letterSpacing: 1.5,
                     color: Colors.white.withOpacity(0.95),
@@ -320,7 +307,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       ];
                       showSearch(
                         context: context,
-                        delegate: SpaceSearchDelegate(allSpaces: all),
+                        delegate: SpaceSearchDelegate(
+                          allSpaces: all,
+                          favoriteSpaces: favoriteSpaces,
+                          onFavoriteToggle: _toggleFavorite,
+                          onShare: (space) => _shareSpace(context, space),
+                        ),
                       );
                     },
                   );
@@ -432,11 +424,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-// --- FAVORITES SCREEN ---
 class FavoritesScreen extends StatefulWidget {
   final List<Map<String, dynamic>> favoriteSpaces;
   const FavoritesScreen({super.key, required this.favoriteSpaces});
-
   @override
   State<FavoritesScreen> createState() => _FavoritesScreenState();
 }
@@ -462,17 +452,19 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: Image.network(
-                        item['image'],
+                        item['image'] ?? '',
                         width: 50,
                         height: 50,
                         fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.broken_image),
                       ),
                     ),
                     title: Text(
-                      item['name'],
+                      item['name'] ?? 'Space',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    subtitle: Text("KSh ${item['price']}"),
+                    subtitle: Text("KSh ${item['price'] ?? '0'}"),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -504,42 +496,141 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 }
 
-// --- SEARCH DELEGATE ---
 class SpaceSearchDelegate extends SearchDelegate {
   final List<Map<String, dynamic>> allSpaces;
-  SpaceSearchDelegate({required this.allSpaces});
+  final List<Map<String, dynamic>> favoriteSpaces;
+  final Function(Map<String, dynamic>) onFavoriteToggle;
+  final Function(Map<String, dynamic>) onShare;
+
+  SpaceSearchDelegate({
+    required this.allSpaces,
+    required this.favoriteSpaces,
+    required this.onFavoriteToggle,
+    required this.onShare,
+  });
+
   @override
   List<Widget>? buildActions(BuildContext context) => [
     IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
   ];
+
   @override
   Widget? buildLeading(BuildContext context) => IconButton(
     icon: const Icon(Icons.arrow_back),
     onPressed: () => close(context, null),
   );
+
   @override
   Widget buildResults(BuildContext context) => _searchLogic(context);
+
   @override
   Widget buildSuggestions(BuildContext context) => _searchLogic(context);
 
   Widget _searchLogic(BuildContext context) {
     final results = allSpaces
         .where(
-          (s) =>
-              s['name'].toString().toLowerCase().contains(query.toLowerCase()),
+          (s) => (s['name'] ?? '').toString().toLowerCase().contains(
+            query.toLowerCase(),
+          ),
         )
         .toList();
+    if (results.isEmpty) return const Center(child: Text("No spaces found."));
+
     return ListView.builder(
       itemCount: results.length,
-      itemBuilder: (context, index) => ListTile(
-        title: Text(results[index]['name']),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => SpaceDetailsScreen(spaceData: results[index]),
+      padding: const EdgeInsets.all(16),
+      itemBuilder: (context, index) {
+        final data = results[index];
+        final bool isLiked = favoriteSpaces.any(
+          (e) => e['name'] == data['name'],
+        );
+
+        // Return same tile style as main screen for consistency
+        return Card(
+          elevation: 3,
+          margin: const EdgeInsets.only(bottom: 20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
           ),
-        ),
-      ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  SizedBox(
+                    height: 180,
+                    width: double.infinity,
+                    child: (data['image'] != null)
+                        ? Image.network(data['image'], fit: BoxFit.cover)
+                        : Container(color: Colors.grey[200]),
+                  ),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: CircleAvatar(
+                      backgroundColor: Colors.white,
+                      child: IconButton(
+                        icon: Icon(
+                          isLiked ? Icons.favorite : Icons.favorite_border,
+                          color: Colors.redAccent,
+                        ),
+                        onPressed: () {
+                          onFavoriteToggle(data);
+                          (context as Element).markNeedsBuild();
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          data['name'] ?? '',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                        Text(
+                          "KSh ${data['price']}",
+                          style: const TextStyle(
+                            color: Colors.indigoAccent,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.indigoAccent,
+                      ),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              SpaceDetailsScreen(spaceData: data),
+                        ),
+                      ),
+                      child: const Text(
+                        "Book",
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

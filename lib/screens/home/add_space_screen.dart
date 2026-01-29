@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart'; // Add this
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:io';
 
 class AddSpaceScreen extends StatefulWidget {
@@ -17,16 +17,17 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
+  final TextEditingController _descController =
+      TextEditingController(); // Added Description
 
-  // Track selected coordinates
   LatLng? _selectedLocation;
   bool _isUploading = false;
   double _uploadProgress = 0;
 
+  // --- THE CORE UPLOAD LOGIC ---
   Future<void> _uploadSpace() async {
+    // 1. Mandatory Field & Location Validation
     if (!_formKey.currentState!.validate()) return;
-
-    // Ensure a location was picked
     if (_selectedLocation == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Please select a location on the map")),
@@ -40,6 +41,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     });
 
     try {
+      // 2. Upload Image to Firebase Storage
       File file = File(widget.imagePath);
       String fileName = 'space_${DateTime.now().millisecondsSinceEpoch}.jpg';
       Reference storageRef = FirebaseStorage.instance.ref().child(
@@ -48,6 +50,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
 
       UploadTask uploadTask = storageRef.putFile(file);
 
+      // Listen to progress for the UI overlay
       uploadTask.snapshotEvents.listen((TaskSnapshot snapshot) {
         setState(() {
           _uploadProgress = snapshot.bytesTransferred / snapshot.totalBytes;
@@ -57,42 +60,62 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
       TaskSnapshot completedSnapshot = await uploadTask;
       String downloadUrl = await completedSnapshot.ref.getDownloadURL();
 
-      // SAVE TO FIRESTORE (Including Lat/Lng)
+      // 3. Save to Firestore (Synchronized with Home Screen index)
       await FirebaseFirestore.instance.collection('spaces').add({
         'name': _nameController.text.trim(),
         'price': _priceController.text.trim(),
+        'description': _descController.text.trim(),
         'image': downloadUrl,
         'latitude': _selectedLocation!.latitude,
         'longitude': _selectedLocation!.longitude,
-        'createdAt': FieldValue.serverTimestamp(),
+        'timestamp':
+            FieldValue.serverTimestamp(), // Crucial for instant discovery
       });
 
+      // 4. Success Feedback & Navigation
       if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Colors.green,
-            content: Text("Space Listed Successfully!"),
-          ),
-        );
+        setState(() => _isUploading = false);
+        _showSuccessDialog();
       }
     } catch (e) {
       setState(() => _isUploading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Colors.red,
-            content: Text("Upload failed"),
-          ),
-        );
-      }
+      _showErrorSnackBar("Upload failed: $e");
     }
+  }
+
+  void _showSuccessDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text("🚀 Listing Live!"),
+        content: const Text(
+          "Your space has been successfully indexed and is now visible on the Home Screen.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context); // Close dialog
+              Navigator.pop(context); // Return to Home
+            },
+            child: const Text("View My Listing"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showErrorSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(backgroundColor: Colors.red, content: Text(message)),
+    );
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _priceController.dispose();
+    _descController.dispose();
     super.dispose();
   }
 
@@ -103,6 +126,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
         title: const Text("List Your Space"),
         backgroundColor: Colors.indigoAccent,
         foregroundColor: Colors.white,
+        elevation: 0,
       ),
       body: Stack(
         children: [
@@ -115,6 +139,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Image Preview
                     ClipRRect(
                       borderRadius: BorderRadius.circular(15),
                       child: Image.file(
@@ -139,21 +164,32 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     TextFormField(
                       controller: _priceController,
                       decoration: const InputDecoration(
-                        labelText: 'Price',
+                        labelText: 'Price per Day',
                         prefixText: 'KSh ',
                         border: OutlineInputBorder(),
                       ),
                       keyboardType: TextInputType.number,
                       validator: (val) => val!.isEmpty ? 'Enter a price' : null,
                     ),
+                    const SizedBox(height: 20),
+
+                    TextFormField(
+                      controller: _descController,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                        border: OutlineInputBorder(),
+                      ),
+                      maxLines: 3,
+                    ),
                     const SizedBox(height: 25),
 
-                    // --- LOCATION PICKER SECTION ---
                     const Text(
-                      "Tap and hold to pin location:",
+                      "Select Location (Long press on map):",
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 10),
+
+                    // Location Picker
                     Container(
                       height: 250,
                       decoration: BoxDecoration(
@@ -166,15 +202,11 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                       clipBehavior: Clip.antiAlias,
                       child: GoogleMap(
                         initialCameraPosition: const CameraPosition(
-                          target: LatLng(
-                            -1.286389,
-                            36.817223,
-                          ), // Default center
-                          zoom: 13,
+                          target: LatLng(-1.286389, 36.817223),
+                          zoom: 12,
                         ),
-                        onLongPress: (LatLng pos) {
-                          setState(() => _selectedLocation = pos);
-                        },
+                        onLongPress: (LatLng pos) =>
+                            setState(() => _selectedLocation = pos),
                         markers: _selectedLocation == null
                             ? {}
                             : {
@@ -185,7 +217,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                               },
                       ),
                     ),
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 30),
 
                     SizedBox(
                       width: double.infinity,
@@ -199,17 +231,19 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                         ),
                         onPressed: _isUploading ? null : _uploadSpace,
                         child: const Text(
-                          "Post Space",
+                          "Post Space Now",
                           style: TextStyle(color: Colors.white, fontSize: 18),
                         ),
                       ),
                     ),
+                    const SizedBox(height: 50),
                   ],
                 ),
               ),
             ),
           ),
 
+          // Uploading Overlay
           if (_isUploading)
             Container(
               color: Colors.black54,
@@ -224,7 +258,9 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                           color: Colors.indigoAccent,
                         ),
                         const SizedBox(height: 20),
-                        Text("Uploading: ${(_uploadProgress * 100).toInt()}%"),
+                        Text(
+                          "Listing Space... ${(_uploadProgress * 100).toInt()}%",
+                        ),
                       ],
                     ),
                   ),

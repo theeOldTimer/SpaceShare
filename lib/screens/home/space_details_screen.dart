@@ -1,17 +1,170 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:user_repository/user_repository.dart';
 
-class SpaceDetailsScreen extends StatelessWidget {
+class SpaceDetailsScreen extends StatefulWidget {
   final Map<String, dynamic> spaceData;
 
   const SpaceDetailsScreen({super.key, required this.spaceData});
 
   @override
+  State<SpaceDetailsScreen> createState() => _SpaceDetailsScreenState();
+}
+
+class _SpaceDetailsScreenState extends State<SpaceDetailsScreen> {
+  // --- 1. SEARCH LOGIC ---
+  // Triggers the search discovery module to filter spaces
+  void _onSearchPressed() {
+    showSearch(context: context, delegate: SpaceSearchDelegate());
+  }
+
+  // --- 2. BOOKING FLOW (User-Centric Design) ---
+  // Collects duration and guest count before M-Pesa checkout
+  void _showBookingQuestionnaire(BuildContext context) {
+    final TextEditingController guestsController = TextEditingController();
+    final TextEditingController daysController = TextEditingController();
+    DateTimeRange? selectedRange;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+      ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+            left: 20,
+            right: 20,
+            top: 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 50,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                "Booking: ${widget.spaceData['name']}",
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.date_range,
+                  color: Colors.indigoAccent,
+                ),
+                title: Text(
+                  selectedRange == null
+                      ? "Select Stay Dates"
+                      : "${selectedRange!.start.toString().split(' ')[0]} to ${selectedRange!.end.toString().split(' ')[0]}",
+                ),
+                onTap: () async {
+                  final DateTimeRange? picked = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime(2027),
+                  );
+                  if (picked != null) {
+                    setModalState(() => selectedRange = picked);
+                  }
+                },
+              ),
+              TextField(
+                controller: guestsController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: "How many guests?",
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+              ),
+              TextField(
+                controller: daysController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: "Duration (days)",
+                  prefixIcon: Icon(Icons.history_toggle_off),
+                ),
+              ),
+              const SizedBox(height: 30),
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.indigoAccent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () {
+                    if (selectedRange == null || daysController.text.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text("Please fill all details"),
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.pop(context);
+                    _processMpesaPayment(context);
+                  },
+                  child: const Text(
+                    "Confirm & Proceed to Payment",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Integration point for local mobile payment (M-Pesa Daraja API)
+  void _processMpesaPayment(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          "Processing M-Pesa payment for ${widget.spaceData['name']}...",
+        ),
+        backgroundColor: Colors.indigo,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    // 1. Extract the coordinates from spaceData.
-    final double lat = (spaceData['latitude'] ?? -1.286389).toDouble();
-    final double lng = (spaceData['longitude'] ?? 36.817223).toDouble();
+    // Parsing coordinates for real-time map display
+    final double lat =
+        double.tryParse(
+          widget.spaceData['latitude']?.toString() ?? '-1.286389',
+        ) ??
+        -1.286389;
+    final double lng =
+        double.tryParse(
+          widget.spaceData['longitude']?.toString() ?? '36.817223',
+        ) ??
+        36.817223;
     final LatLng propertyLocation = LatLng(lat, lng);
 
     return Scaffold(
@@ -21,9 +174,8 @@ class SpaceDetailsScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Image Header
                 Image.network(
-                  spaceData['image'],
+                  widget.spaceData['image'],
                   height: 350,
                   width: double.infinity,
                   fit: BoxFit.cover,
@@ -39,7 +191,7 @@ class SpaceDetailsScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        spaceData['name'],
+                        widget.spaceData['name'],
                         style: const TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
@@ -47,7 +199,7 @@ class SpaceDetailsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        "KSh ${spaceData['price']}",
+                        "KSh ${widget.spaceData['price']}",
                         style: const TextStyle(
                           fontSize: 22,
                           color: Colors.indigoAccent,
@@ -55,7 +207,6 @@ class SpaceDetailsScreen extends StatelessWidget {
                         ),
                       ),
                       const Divider(height: 40),
-
                       const Text(
                         "Description",
                         style: TextStyle(
@@ -65,18 +216,15 @@ class SpaceDetailsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        spaceData['description'] ??
-                            "No description provided for this beautiful space.",
+                        widget.spaceData['description'] ??
+                            "No description provided.",
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.grey[700],
                           height: 1.5,
                         ),
                       ),
-
                       const SizedBox(height: 30),
-
-                      // 2. --- DYNAMIC LOCATION MAP ---
                       const Text(
                         "Location",
                         style: TextStyle(
@@ -85,6 +233,8 @@ class SpaceDetailsScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 15),
+
+                      // --- FUNCTIONAL MAP WIDGET ---
                       Container(
                         height: 250,
                         width: double.infinity,
@@ -102,14 +252,17 @@ class SpaceDetailsScreen extends StatelessWidget {
                             Marker(
                               markerId: const MarkerId('property_pin'),
                               position: propertyLocation,
-                              infoWindow: InfoWindow(title: spaceData['name']),
+                              infoWindow: InfoWindow(
+                                title: widget.spaceData['name'],
+                              ),
+                              icon: BitmapDescriptor.defaultMarkerWithHue(
+                                BitmapDescriptor.hueAzure,
+                              ),
                             ),
                           },
-                          scrollGesturesEnabled: false,
-                          zoomGesturesEnabled: true,
+                          scrollGesturesEnabled: true,
                         ),
                       ),
-
                       const SizedBox(height: 120),
                     ],
                   ),
@@ -118,7 +271,7 @@ class SpaceDetailsScreen extends StatelessWidget {
             ),
           ),
 
-          // Back Button
+          // Action Buttons
           Positioned(
             top: 40,
             left: 20,
@@ -130,32 +283,29 @@ class SpaceDetailsScreen extends StatelessWidget {
               ),
             ),
           ),
+          Positioned(
+            top: 40,
+            right: 20,
+            child: CircleAvatar(
+              backgroundColor: Colors.black45,
+              child: IconButton(
+                icon: const Icon(Icons.search, color: Colors.white),
+                onPressed: _onSearchPressed,
+              ),
+            ),
+          ),
         ],
       ),
-
       bottomSheet: Container(
         padding: const EdgeInsets.all(20),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 10,
-              offset: Offset(0, -5),
-            ),
-          ],
-        ),
         child: SizedBox(
           width: double.infinity,
           height: 55,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.indigoAccent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
             ),
-            onPressed: () => _initiatePayment(context),
+            onPressed: () => _showBookingQuestionnaire(context),
             child: const Text(
               "🚀 Claim This Space",
               style: TextStyle(
@@ -169,77 +319,43 @@ class SpaceDetailsScreen extends StatelessWidget {
       ),
     );
   }
+}
 
-  void _initiatePayment(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.payment_rounded, color: Colors.indigoAccent),
-              SizedBox(width: 10),
-              Text("Confirm Booking"),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Space: ${spaceData['name']}",
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                "Amount: KSh ${spaceData['price']}",
-                style: const TextStyle(
-                  fontSize: 16,
-                  color: Colors.indigoAccent,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text("Are you sure you want to proceed with this booking?"),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.indigoAccent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              onPressed: () {
-                Navigator.pop(context); // Close the dialog
-                _processActualPayment(context);
-              },
-              child: const Text(
-                "Confirm & Pay",
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+// --- SEARCH DISCOVERY MODULE ---
+class SpaceSearchDelegate extends SearchDelegate {
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
+  ];
 
-  void _processActualPayment(BuildContext context) {
-    // This is where you'll link to M-Pesa or Stripe later
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text("Processing payment for ${spaceData['name']}..."),
-        backgroundColor: Colors.indigo,
+  @override
+  Widget? buildLeading(BuildContext context) => IconButton(
+    icon: const Icon(Icons.arrow_back),
+    onPressed: () => close(context, null),
+  );
+
+  @override
+  Widget buildResults(BuildContext context) =>
+      Center(child: Text("Results for: '$query'"));
+
+  @override
+  Widget buildSuggestions(BuildContext context) {
+    final suggestions = [
+      "Nairobi",
+      "Mombasa",
+      "Nakuru",
+      "Studio",
+      "Office",
+    ].where((s) => s.toLowerCase().contains(query.toLowerCase())).toList();
+    return ListView.builder(
+      itemCount: suggestions.length,
+      itemBuilder: (context, index) => ListTile(
+        leading: const Icon(Icons.location_on_outlined),
+        title: Text(suggestions[index]),
+        onTap: () {
+          query = suggestions[index];
+          showResults(context);
+        },
       ),
     );
   }

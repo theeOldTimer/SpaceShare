@@ -4,8 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shimmer/shimmer.dart';
 import '../../blocs/authentication_bloc/authentication_bloc.dart';
+import 'package:user_repository/user_repository.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -15,133 +16,66 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool _isUploading = false;
+  bool _isProcessing = false;
 
-  // --- 1. ACCOUNT DETAILS & NAME UPDATE ---
-  void _showAccountDetails(String userId, String currentName, String email) {
-    final nameController = TextEditingController(text: currentName);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-      ),
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-          left: 20,
-          right: 20,
-          top: 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              "Account Details",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 20),
-            // Email (Non-editable)
-            TextField(
-              enabled: false,
-              decoration: InputDecoration(
-                labelText: "Email Address",
-                prefixIcon: const Icon(Icons.email_outlined),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              controller: TextEditingController(text: email),
-            ),
-            const SizedBox(height: 15),
-            // Name (Editable)
-            TextField(
-              controller: nameController,
-              decoration: InputDecoration(
-                labelText: "Full Name",
-                prefixIcon: const Icon(Icons.person_outline),
-                suffixIcon: const Icon(Icons.edit, size: 18),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 25),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.indigoAccent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () async {
-                  if (nameController.text.trim().isNotEmpty) {
-                    await FirebaseFirestore.instance
-                        .collection('users')
-                        .doc(userId)
-                        .update({'name': nameController.text.trim()});
-                    if (mounted) Navigator.pop(context);
-                  }
-                },
-                child: const Text(
-                  "Update Profile",
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
-            ),
-            const SizedBox(height: 30),
-          ],
-        ),
+  // --- REUSABLE SNACKBAR ---
+  void _showSnackBar(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.redAccent : Colors.green,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }
 
-  // --- 2. PASSWORD RESET LOGIC ---
-  Future<void> _handlePasswordReset(String email) async {
+  // --- 1. PASSWORD RESET LOGIC ---
+  void _handlePasswordReset(String email) async {
+    setState(() => _isProcessing = true);
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      if (mounted) {
-        _showSuccessDialog(
-          "Success",
-          "A password reset link has been sent to $email. Please check your inbox.",
-        );
-      }
+      await context.read<AuthenticationBloc>().userRepository.resetPassword(
+        email,
+      );
+
+      _showSuccessDialog(
+        "Check Your Email",
+        "A password reset link has been sent to $email. Please follow the instructions to secure your account.",
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("Error: ${e.toString()}")));
-      }
+      _showSnackBar("Failed to send reset email.", isError: true);
+    } finally {
+      setState(() => _isProcessing = false);
     }
   }
 
-  // --- 3. CONTACT US (CHAT BOX) ---
-  void _showChatBox() {
-    final chatController = TextEditingController();
+  // --- 2. ACCOUNT DETAILS UPDATE ---
+  void _showAccountDetails(MyUser user) {
+    final nameController = TextEditingController(text: user.name);
+    final phoneController = TextEditingController(text: user.phoneNumber);
+    final formKey = GlobalKey<FormState>();
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.grey[100],
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
       ),
       builder: (context) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
+          left: 24,
+          right: 24,
+          top: 24,
         ),
-        child: Container(
-          height: MediaQuery.of(context).size.height * 0.6,
-          padding: const EdgeInsets.all(20),
+        child: Form(
+          key: formKey,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 40,
-                height: 4,
+                width: 50,
+                height: 5,
                 decoration: BoxDecoration(
                   color: Colors.grey[300],
                   borderRadius: BorderRadius.circular(10),
@@ -149,44 +83,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 20),
               const Text(
-                "Support Chat",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                "Edit Profile",
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
-              const Spacer(),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: chatController,
-                      decoration: InputDecoration(
-                        hintText: "Type your message...",
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(30),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  CircleAvatar(
+              const SizedBox(height: 25),
+              TextFormField(
+                controller: nameController,
+                decoration: _inputStyle("Full Name", Icons.person_outline),
+                validator: (val) =>
+                    val!.isEmpty ? "Name cannot be empty" : null,
+              ),
+              const SizedBox(height: 15),
+              TextFormField(
+                controller: phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: _inputStyle("Phone Number", Icons.phone_outlined),
+              ),
+              const SizedBox(height: 30),
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.indigoAccent,
-                    child: IconButton(
-                      icon: const Icon(Icons.send, color: Colors.white),
-                      onPressed: () {
-                        if (chatController.text.isNotEmpty) {
-                          Navigator.pop(context);
-                          _showSuccessDialog(
-                            "Message Sent",
-                            "Thank you for reaching out! Our team will get back to you shortly.",
-                          );
-                        }
-                      },
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    elevation: 0,
+                  ),
+                  onPressed: () async {
+                    if (formKey.currentState!.validate()) {
+                      Navigator.pop(context);
+                      setState(() => _isProcessing = true);
+                      try {
+                        MyUser updatedUser = user.copyWith(
+                          name: nameController.text.trim(),
+                          phoneNumber: phoneController.text.trim(),
+                        );
+                        await context
+                            .read<AuthenticationBloc>()
+                            .userRepository
+                            .setUserData(updatedUser);
+                        _showSnackBar("Profile updated successfully!");
+                      } catch (e) {
+                        _showSnackBar("Update failed", isError: true);
+                      } finally {
+                        setState(() => _isProcessing = false);
+                      }
+                    }
+                  },
+                  child: const Text(
+                    "Save Changes",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ],
+                ),
               ),
+              const SizedBox(height: 40),
             ],
           ),
         ),
@@ -194,53 +150,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // --- 4. ABOUT DIALOG ---
-  void _showAboutDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("About SpaceShare"),
-        content: const Text(
-          "SpaceShare is a premium co-living platform designed for the modern nomad. "
-          "We offer smart living solutions, verified shared spaces, and a community-driven "
-          "booking experience. Find your next home with ease.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Close"),
-          ),
-        ],
+  InputDecoration _inputStyle(String label, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, size: 20),
+      filled: true,
+      fillColor: Colors.grey[50],
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: BorderSide(color: Colors.grey[200]!),
       ),
     );
   }
 
-  void _showSuccessDialog(String title, String message) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("OK"),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- IMAGE PICKING (REUSED FROM YOUR PREVIOUS CODE) ---
+  // --- 3. IMAGE PICKER & STORAGE ---
   Future<void> _pickAndUploadImage(ImageSource source, String userId) async {
     final ImagePicker picker = ImagePicker();
     final XFile? image = await picker.pickImage(
       source: source,
-      imageQuality: 70,
-      maxWidth: 500,
+      imageQuality: 50,
+      maxWidth: 400,
     );
+
     if (image == null) return;
-    setState(() => _isUploading = true);
+
+    setState(() => _isProcessing = true);
     try {
       File file = File(image.path);
       Reference ref = FirebaseStorage.instance
@@ -249,25 +187,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
           .child('$userId.jpg');
       await ref.putFile(file);
       String downloadUrl = await ref.getDownloadURL();
+
       await FirebaseFirestore.instance.collection('users').doc(userId).update({
         'picture': downloadUrl,
       });
+      _showSnackBar("Photo updated!");
+    } catch (e) {
+      _showSnackBar("Upload failed", isError: true);
     } finally {
-      if (mounted) setState(() => _isUploading = false);
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 
   void _showImageSourceSheet(BuildContext context, String userId) {
     showModalBottomSheet(
       context: context,
-      builder: (bc) => SafeArea(
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
         child: Wrap(
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library),
               title: const Text('Gallery'),
               onTap: () {
-                Navigator.pop(bc);
+                Navigator.pop(ctx);
                 _pickAndUploadImage(ImageSource.gallery, userId);
               },
             ),
@@ -275,7 +220,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               leading: const Icon(Icons.photo_camera),
               title: const Text('Camera'),
               onTap: () {
-                Navigator.pop(bc);
+                Navigator.pop(ctx);
                 _pickAndUploadImage(ImageSource.camera, userId);
               },
             ),
@@ -285,150 +230,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  String _getInitials(String name) {
-    if (name.trim().isEmpty) return "U";
-    List<String> parts = name.trim().split(" ");
-    return (parts.length > 1)
-        ? (parts[0][0] + parts[1][0]).toUpperCase()
-        : parts[0][0].toUpperCase();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: const Text(
-          "Profile",
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-      ),
-      body: BlocBuilder<AuthenticationBloc, AuthenticationState>(
-        builder: (context, state) {
-          if (state.user == null)
-            return const Center(child: CircularProgressIndicator());
-          final user = state.user!;
-
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              children: [
-                const SizedBox(height: 20),
-                Center(
-                  child: Stack(
-                    children: [
-                      CircleAvatar(
-                        radius: 55,
-                        backgroundColor: Colors.indigoAccent.withOpacity(0.1),
-                        backgroundImage:
-                            (user.picture != null && user.picture!.isNotEmpty)
-                            ? NetworkImage(user.picture!)
-                            : null,
-                        child: (user.picture == null || user.picture!.isEmpty)
-                            ? Text(
-                                _getInitials(user.name),
-                                style: const TextStyle(
-                                  fontSize: 32,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.indigoAccent,
-                                ),
-                              )
-                            : (_isUploading
-                                  ? const CircularProgressIndicator(
-                                      color: Colors.white,
-                                    )
-                                  : null),
-                      ),
-                      Positioned(
-                        bottom: 0,
-                        right: 0,
-                        child: GestureDetector(
-                          onTap: () =>
-                              _showImageSourceSheet(context, user.userId),
-                          child: const CircleAvatar(
-                            radius: 16,
-                            backgroundColor: Colors.indigoAccent,
-                            child: Icon(
-                              Icons.edit,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  user.name,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(user.email, style: const TextStyle(color: Colors.grey)),
-                const SizedBox(height: 30),
-
-                _sectionHeader("Settings"),
-                _settingsTile(
-                  icon: Icons.person_outline,
-                  title: "Account Details",
-                  onTap: () =>
-                      _showAccountDetails(user.userId, user.name, user.email),
-                ),
-                _settingsTile(
-                  icon: Icons.lock_outline,
-                  title: "Change Password",
-                  onTap: () => _handlePasswordReset(user.email),
-                ),
-
-                const SizedBox(height: 25),
-                _sectionHeader("Support"),
-                _settingsTile(
-                  icon: Icons.chat_bubble_outline,
-                  title: "Contact Us",
-                  subtitle: "Chat with support",
-                  onTap: _showChatBox,
-                ),
-                _settingsTile(
-                  icon: Icons.info_outline,
-                  title: "About SpaceShare",
-                  onTap: _showAboutDialog,
-                ),
-
-                const SizedBox(height: 40),
-                ListTile(
-                  onTap: () {
-                    context.read<AuthenticationBloc>().add(
-                      const SignOutRequired(),
-                    );
-                    Navigator.pop(context);
-                  },
-                  leading: const Icon(Icons.logout, color: Colors.red),
-                  title: const Text(
-                    "Sign Out",
-                    style: TextStyle(
-                      color: Colors.red,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  tileColor: Colors.red.withOpacity(0.05),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
+  // --- UI COMPONENTS ---
   Widget _sectionHeader(String title) {
     return Align(
       alignment: Alignment.centerLeft,
@@ -437,9 +239,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Text(
           title,
           style: const TextStyle(
-            fontSize: 14,
+            fontSize: 13,
             fontWeight: FontWeight.bold,
             color: Colors.indigoAccent,
+            letterSpacing: 1.1,
           ),
         ),
       ),
@@ -455,17 +258,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Card(
       elevation: 0,
       color: Colors.grey[50],
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey[200]!),
+        borderRadius: BorderRadius.circular(15),
+        side: BorderSide(color: Colors.grey[200]!), // FIXED: borderSide -> side
       ),
       child: ListTile(
         onTap: onTap,
-        leading: Icon(icon, color: Colors.black87),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: Colors.indigoAccent, size: 22),
+        ),
         title: Text(
           title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         subtitle: subtitle != null
             ? Text(subtitle, style: const TextStyle(fontSize: 12))
@@ -474,6 +284,242 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Icons.arrow_forward_ios,
           size: 14,
           color: Colors.grey,
+        ),
+      ),
+    );
+  }
+
+  String _getInitials(String name) {
+    if (name.isEmpty) return "U";
+    List<String> parts = name.trim().split(" ");
+    return parts.length > 1
+        ? (parts[0][0] + parts[1][0]).toUpperCase()
+        : parts[0][0].toUpperCase();
+  }
+
+  void _showSuccessDialog(String title, String message) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Got it"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showChatBox() => _showSnackBar("Support chat is coming soon!");
+  void _showAboutDialog() => showAboutDialog(
+    context: context,
+    applicationName: "SpaceShare",
+    applicationVersion: "1.0.4",
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: Colors.white,
+          appBar: AppBar(
+            title: const Text(
+              "My Profile",
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: Colors.black,
+              ),
+            ),
+            centerTitle: true,
+            backgroundColor: Colors.white,
+            elevation: 0,
+            actions: [
+              IconButton(
+                onPressed: () {},
+                icon: const Icon(Icons.settings_outlined, color: Colors.black),
+              ),
+            ],
+          ),
+          body: BlocBuilder<AuthenticationBloc, AuthenticationState>(
+            builder: (context, state) {
+              if (state.user == null || state.user == MyUser.empty) {
+                return _buildShimmerLoading();
+              }
+              final user = state.user!;
+
+              return SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 20),
+                    _buildProfileHeader(user),
+                    const SizedBox(height: 35),
+                    _sectionHeader("ACCOUNT SETTINGS"),
+                    _settingsTile(
+                      icon: Icons.person_outline,
+                      title: "Personal Information",
+                      subtitle: "Name, phone, and email",
+                      onTap: () => _showAccountDetails(user),
+                    ),
+                    _settingsTile(
+                      icon: Icons.shield_outlined,
+                      title: "Password & Security",
+                      subtitle: "Update your password via email",
+                      onTap: () => _handlePasswordReset(user.email),
+                    ),
+                    const SizedBox(height: 25),
+                    _sectionHeader("SUPPORT"),
+                    _settingsTile(
+                      icon: Icons.help_outline,
+                      title: "Help Center",
+                      onTap: _showChatBox,
+                    ),
+                    _settingsTile(
+                      icon: Icons.info_outline,
+                      title: "About SpaceShare",
+                      onTap: _showAboutDialog,
+                    ),
+                    const SizedBox(height: 40),
+                    _buildSignOutButton(),
+                    const SizedBox(height: 20),
+                    Text(
+                      "Version 1.0.4",
+                      style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                    ),
+                    const SizedBox(height: 40),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        if (_isProcessing)
+          Container(
+            color: Colors.black26,
+            child: const Center(
+              child: CircularProgressIndicator(color: Colors.indigoAccent),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildProfileHeader(MyUser user) {
+    return Column(
+      children: [
+        Stack(
+          alignment: Alignment.bottomRight,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.indigoAccent.withOpacity(0.2),
+                  width: 4,
+                ),
+              ),
+              child: CircleAvatar(
+                radius: 60,
+                backgroundColor: Colors.grey[100],
+                backgroundImage:
+                    (user.picture != null && user.picture!.isNotEmpty)
+                    ? NetworkImage(user.picture!)
+                    : null,
+                child: (user.picture == null || user.picture!.isEmpty)
+                    ? Text(
+                        _getInitials(user.name),
+                        style: const TextStyle(
+                          fontSize: 36,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.indigoAccent,
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+            GestureDetector(
+              onTap: () => _showImageSourceSheet(context, user.userId),
+              child: const CircleAvatar(
+                radius: 18,
+                backgroundColor: Colors.indigoAccent,
+                child: Icon(Icons.camera_alt, size: 16, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 15),
+        Text(
+          user.name,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+        ),
+        Text(
+          user.email,
+          style: TextStyle(color: Colors.grey[600], fontSize: 14),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSignOutButton() {
+    return InkWell(
+      onTap: () =>
+          context.read<AuthenticationBloc>().add(const SignOutRequired()),
+      borderRadius: BorderRadius.circular(15),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          color: Colors.red.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: Colors.red.withOpacity(0.1)),
+        ),
+        child: const Center(
+          child: Text(
+            "Sign Out",
+            style: TextStyle(
+              color: Colors.red,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShimmerLoading() {
+    return Shimmer.fromColors(
+      baseColor: Colors.grey[300]!,
+      highlightColor: Colors.grey[100]!,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            const CircleAvatar(radius: 60),
+            const SizedBox(height: 20),
+            Container(
+              height: 25,
+              width: 150,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              height: 15,
+              width: 200,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+          ],
         ),
       ),
     );
