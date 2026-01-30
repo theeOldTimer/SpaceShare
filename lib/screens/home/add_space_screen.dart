@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AddSpaceScreen extends StatefulWidget {
   final String imagePath;
@@ -15,71 +15,127 @@ class AddSpaceScreen extends StatefulWidget {
 
 class _AddSpaceScreenState extends State<AddSpaceScreen> {
   final _formKey = GlobalKey<FormState>();
+  GoogleMapController? _mapController;
+
+  // Colors - Consistent with our New Theme
+  final Color _primaryIndigo = const Color(0xFF3F51B5);
+  final Color _backgroundColor = const Color(0xFFF8F9FA);
+  final Color _textPrimary = const Color(0xFF2D3436);
+  final Color _textSecondary = const Color(0xFF636E72);
+
+  // Controllers
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
-  final TextEditingController _descController =
-      TextEditingController(); // Added Description
+  final TextEditingController _descController = TextEditingController();
 
-  LatLng? _selectedLocation;
+  // State Variables
+  String _selectedType = 'Office';
+  LatLng _selectedLocation = const LatLng(-1.286389, 36.817223);
   bool _isUploading = false;
   double _uploadProgress = 0;
 
-  // --- THE CORE UPLOAD LOGIC ---
+  final SupabaseClient _supabase = Supabase.instance.client;
+
+  final List<String> _propertyTypes = [
+    'Office',
+    'Studio',
+    'Warehouse',
+    'Meeting Room',
+    'Apartments',
+    'Villas',
+    'Other',
+  ];
+
+  InputDecoration _buildInputDecoration(
+    String label, {
+    IconData? icon,
+    String? prefixText,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: icon != null
+          ? Icon(icon, color: _primaryIndigo, size: 22)
+          : null,
+      prefixText: prefixText,
+      prefixStyle: TextStyle(color: _textPrimary, fontSize: 16),
+      labelStyle: TextStyle(color: _textSecondary, fontSize: 14),
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFFE0E0E0)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: _primaryIndigo, width: 2),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 1),
+      ),
+    );
+  }
+
   Future<void> _uploadSpace() async {
-    // 1. Mandatory Field & Location Validation
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedLocation == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please select a location on the map")),
-      );
+
+    final user = _supabase.auth.currentUser;
+    if (user == null) {
+      _showSnackBar("Session expired. Please log in again.", isError: true);
       return;
     }
 
     setState(() {
       _isUploading = true;
-      _uploadProgress = 0;
+      _uploadProgress = 0.1;
     });
 
     try {
-      // 2. Upload Image to Firebase Storage
-      File file = File(widget.imagePath);
-      String fileName = 'space_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      Reference storageRef = FirebaseStorage.instance.ref().child(
-        'space_images/$fileName',
-      );
+      final File file = File(widget.imagePath);
+      final String fileName =
+          'space_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final String storagePath = '${user.id}/$fileName';
 
-      UploadTask uploadTask = storageRef.putFile(file);
+      await _supabase.storage
+          .from('space-images')
+          .upload(
+            storagePath,
+            file,
+            fileOptions: const FileOptions(cacheControl: '3600', upsert: false),
+          );
 
-      // Listen to progress for the UI overlay
-      uploadTask.snapshotEvents.listen((TaskSnapshot snapshot) {
-        setState(() {
-          _uploadProgress = snapshot.bytesTransferred / snapshot.totalBytes;
-        });
-      });
+      setState(() => _uploadProgress = 0.5);
 
-      TaskSnapshot completedSnapshot = await uploadTask;
-      String downloadUrl = await completedSnapshot.ref.getDownloadURL();
+      final String publicUrl = _supabase.storage
+          .from('space-images')
+          .getPublicUrl(storagePath);
 
-      // 3. Save to Firestore (Synchronized with Home Screen index)
-      await FirebaseFirestore.instance.collection('spaces').add({
-        'name': _nameController.text.trim(),
-        'price': _priceController.text.trim(),
+      final Map<String, dynamic> spaceData = {
+        'owner_id': user.id,
+        'title': _nameController.text.trim(),
         'description': _descController.text.trim(),
-        'image': downloadUrl,
-        'latitude': _selectedLocation!.latitude,
-        'longitude': _selectedLocation!.longitude,
-        'timestamp':
-            FieldValue.serverTimestamp(), // Crucial for instant discovery
-      });
+        'price': int.tryParse(_priceController.text.trim()) ?? 0,
+        'image_url': publicUrl,
+        'category': _selectedType,
+        'latitude': _selectedLocation.latitude,
+        'longitude': _selectedLocation.longitude,
+        'location': "Nairobi, Kenya",
+        'created_at': DateTime.now().toIso8601String(),
+      };
 
-      // 4. Success Feedback & Navigation
+      await _supabase.from('spaces').insert(spaceData);
+      setState(() => _uploadProgress = 1.0);
+
       if (mounted) {
         setState(() => _isUploading = false);
         _showSuccessDialog();
       }
     } catch (e) {
-      setState(() => _isUploading = false);
-      _showErrorSnackBar("Upload failed: $e");
+      if (mounted) {
+        setState(() => _isUploading = false);
+        _showSnackBar("Upload Failed. Please try again.", isError: true);
+      }
     }
   }
 
@@ -88,26 +144,43 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text("🚀 Listing Live!"),
-        content: const Text(
-          "Your space has been successfully indexed and is now visible on the Home Screen.",
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          "🚀 Success!",
+          style: TextStyle(color: _textPrimary, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          "Your space is now live.",
+          style: TextStyle(color: _textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () {
-              Navigator.pop(context); // Close dialog
-              Navigator.pop(context); // Return to Home
+              Navigator.pop(context);
+              Navigator.pop(context);
             },
-            child: const Text("View My Listing"),
+            child: Text(
+              "Done",
+              style: TextStyle(
+                color: _primaryIndigo,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  void _showErrorSnackBar(String message) {
+  void _showSnackBar(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(backgroundColor: Colors.red, content: Text(message)),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isError ? Colors.redAccent : _primaryIndigo,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
     );
   }
 
@@ -116,154 +189,224 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     _nameController.dispose();
     _priceController.dispose();
     _descController.dispose();
+    _mapController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _backgroundColor,
       appBar: AppBar(
-        title: const Text("List Your Space"),
-        backgroundColor: Colors.indigoAccent,
-        foregroundColor: Colors.white,
-        elevation: 0,
+        title: Text(
+          "New Listing",
+          style: TextStyle(fontWeight: FontWeight.w800, color: _textPrimary),
+        ),
+        backgroundColor: Colors.white,
+        elevation: 0.5,
+        centerTitle: true,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        iconTheme: IconThemeData(color: _textPrimary),
       ),
       body: Stack(
         children: [
-          GestureDetector(
-            onTap: () => FocusScope.of(context).unfocus(),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20.0),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Image Preview
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(15),
-                      child: Image.file(
-                        File(widget.imagePath),
-                        height: 200,
-                        width: double.infinity,
+          SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Image Preview Card
+                  Container(
+                    height: 220,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.1),
+                          blurRadius: 15,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                      image: DecorationImage(
+                        image: FileImage(File(widget.imagePath)),
                         fit: BoxFit.cover,
                       ),
                     ),
-                    const SizedBox(height: 25),
+                  ),
+                  const SizedBox(height: 30),
 
-                    TextFormField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Property Name',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (val) => val!.isEmpty ? 'Enter a name' : null,
+                  Text(
+                    "Space Details",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: _textPrimary,
                     ),
-                    const SizedBox(height: 20),
+                  ),
+                  const SizedBox(height: 16),
 
-                    TextFormField(
-                      controller: _priceController,
-                      decoration: const InputDecoration(
-                        labelText: 'Price per Day',
-                        prefixText: 'KSh ',
-                        border: OutlineInputBorder(),
-                      ),
-                      keyboardType: TextInputType.number,
-                      validator: (val) => val!.isEmpty ? 'Enter a price' : null,
+                  TextFormField(
+                    controller: _nameController,
+                    style: TextStyle(color: _textPrimary),
+                    decoration: _buildInputDecoration(
+                      'Listing Title',
+                      icon: Icons.title_rounded,
                     ),
-                    const SizedBox(height: 20),
+                    validator: (val) => val!.isEmpty ? 'Enter a title' : null,
+                  ),
+                  const SizedBox(height: 16),
 
-                    TextFormField(
-                      controller: _descController,
-                      decoration: const InputDecoration(
-                        labelText: 'Description',
-                        border: OutlineInputBorder(),
-                      ),
-                      maxLines: 3,
+                  DropdownButtonFormField(
+                    value: _selectedType,
+                    dropdownColor: Colors.white,
+                    style: TextStyle(color: _textPrimary),
+                    items: _propertyTypes
+                        .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                        .toList(),
+                    onChanged: (val) =>
+                        setState(() => _selectedType = val as String),
+                    decoration: _buildInputDecoration(
+                      'Space Category',
+                      icon: Icons.category_rounded,
                     ),
-                    const SizedBox(height: 25),
+                  ),
+                  const SizedBox(height: 16),
 
-                    const Text(
-                      "Select Location (Long press on map):",
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                  TextFormField(
+                    controller: _priceController,
+                    style: TextStyle(color: _textPrimary),
+                    keyboardType: TextInputType.number,
+                    decoration: _buildInputDecoration(
+                      'Price (Daily)',
+                      icon: Icons.payments_rounded,
+                      prefixText: 'KSh ',
                     ),
-                    const SizedBox(height: 10),
+                    validator: (val) => val!.isEmpty ? 'Enter a price' : null,
+                  ),
+                  const SizedBox(height: 16),
 
-                    // Location Picker
-                    Container(
-                      height: 250,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(
-                          color: Colors.indigoAccent,
-                          width: 2,
+                  TextFormField(
+                    controller: _descController,
+                    style: TextStyle(color: _textPrimary),
+                    maxLines: 3,
+                    decoration: _buildInputDecoration(
+                      'Description',
+                      icon: Icons.description_rounded,
+                    ),
+                    validator: (val) =>
+                        val!.isEmpty ? 'Enter a description' : null,
+                  ),
+                  const SizedBox(height: 30),
+
+                  Text(
+                    "Pin Location",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: _textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  Container(
+                    height: 250,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.white, width: 4),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
                         ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: GoogleMap(
-                        initialCameraPosition: const CameraPosition(
-                          target: LatLng(-1.286389, 36.817223),
-                          zoom: 12,
-                        ),
-                        onLongPress: (LatLng pos) =>
-                            setState(() => _selectedLocation = pos),
-                        markers: _selectedLocation == null
-                            ? {}
-                            : {
-                                Marker(
-                                  markerId: const MarkerId('picked'),
-                                  position: _selectedLocation!,
-                                ),
-                              },
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 30),
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 55,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.indigoAccent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Stack(
+                        children: [
+                          GoogleMap(
+                            initialCameraPosition: CameraPosition(
+                              target: _selectedLocation,
+                              zoom: 15,
+                            ),
+                            onMapCreated: (controller) =>
+                                _mapController = controller,
+                            myLocationEnabled: true,
+                            zoomControlsEnabled: false,
+                            onCameraMove: (position) =>
+                                _selectedLocation = position.target,
                           ),
+                          const IgnorePointer(
+                            child: Center(
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: 35),
+                                child: Icon(
+                                  Icons.location_on,
+                                  size: 45,
+                                  color: Colors.redAccent,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 40),
+
+                  // Submit Button
+                  SizedBox(
+                    width: double.infinity,
+                    height: 60,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _primaryIndigo,
+                        elevation: 4,
+                        shadowColor: _primaryIndigo.withOpacity(0.4),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
                         ),
-                        onPressed: _isUploading ? null : _uploadSpace,
-                        child: const Text(
-                          "Post Space Now",
-                          style: TextStyle(color: Colors.white, fontSize: 18),
+                      ),
+                      onPressed: _isUploading ? null : _uploadSpace,
+                      child: const Text(
+                        "Post Listing",
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 50),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 50),
+                ],
               ),
             ),
           ),
 
-          // Uploading Overlay
           if (_isUploading)
             Container(
-              color: Colors.black54,
+              color: Colors.white.withOpacity(0.9),
               child: Center(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(25.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(
-                          color: Colors.indigoAccent,
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          "Listing Space... ${(_uploadProgress * 100).toInt()}%",
-                        ),
-                      ],
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(
+                      value: _uploadProgress,
+                      color: _primaryIndigo,
                     ),
-                  ),
+                    const SizedBox(height: 24),
+                    Text(
+                      "Uploading... ${(_uploadProgress * 100).toInt()}%",
+                      style: TextStyle(
+                        color: _textPrimary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

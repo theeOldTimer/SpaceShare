@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart';
 import 'package:user_repository/user_repository.dart';
 
 part 'authentication_event.dart';
@@ -13,55 +14,69 @@ class AuthenticationBloc
 
   AuthenticationBloc({required this.userRepository})
     : super(const AuthenticationState.unknown()) {
+    // 1. Listen to the user stream from the repository
     _userSubscription = userRepository.user.listen((user) {
       add(AuthenticationUserChanged(user));
     });
 
+    // 2. Handle User Changes (Triggered by the subscription)
     on<AuthenticationUserChanged>((event, emit) {
-      if (event.user != MyUser.empty && event.user != null) {
+      if (event.user != null && event.user != MyUser.empty) {
         emit(AuthenticationState.authenticated(event.user!));
       } else {
         emit(const AuthenticationState.unauthenticated());
       }
     });
 
+    // 3. Handle Sign In
     on<SignInRequired>((event, emit) async {
       try {
-        await userRepository.signIn(event.email, event.password);
+        debugPrint("Bloc: Attempting Login for ${event.email}...");
+        await userRepository
+            .signIn(event.email, event.password)
+            .timeout(const Duration(seconds: 20));
+        // Note: Success is handled by the subscription above automatically.
       } catch (e) {
-        print("Sign In Error: ${e.toString()}");
+        debugPrint("Bloc: Sign In Fail: $e");
+        // Force unauthenticated state to trigger listeners and stop loaders
         emit(const AuthenticationState.unauthenticated());
-      } finally {
-        // Force UI update to stop spinner
-        emit(state);
       }
     });
 
+    // 4. Handle Sign Up
     on<SignUpRequired>((event, emit) async {
       try {
-        await userRepository.signUp(event.user, event.password);
+        debugPrint("Bloc: Attempting Sign Up for ${event.user.email}...");
+        await userRepository
+            .signUp(event.user, event.password)
+            .timeout(const Duration(seconds: 20));
+        // Note: Success is handled by the subscription above.
       } catch (e) {
-        print("Sign Up Error: ${e.toString()}");
+        debugPrint("Bloc: Sign Up Fail: $e");
         emit(const AuthenticationState.unauthenticated());
-      } finally {
-        // CRITICAL: This was missing. It stops the spinner on the Sign Up screen.
-        emit(state);
       }
     });
 
+    // 5. Handle Google Sign In
     on<GoogleSignInRequired>((event, emit) async {
       try {
+        debugPrint("Bloc: Attempting Google Sign In...");
         await userRepository.signInWithGoogle();
       } catch (e) {
-        print("Google Sign In Error: ${e.toString()}");
+        debugPrint("Bloc: Google Sign In Fail: $e");
         emit(const AuthenticationState.unauthenticated());
-      } finally {
-        emit(state);
       }
     });
 
+    // 6. Handle Sign Out
     on<SignOutRequired>((event, emit) async {
-      await userRepository.logOut();
+      try {
+        debugPrint("Bloc: Attempting Sign Out...");
+        await userRepository.logOut();
+        // The stream will naturally emit null, triggering AuthenticationUserChanged
+      } catch (e) {
+        debugPrint("Bloc: Sign Out Fail: $e");
+      }
     });
   }
 

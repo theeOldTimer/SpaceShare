@@ -1,32 +1,113 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:user_repository/user_repository.dart';
-import '../../blocs/authentication_bloc/authentication_bloc.dart';
+import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-class ActivityScreen extends StatelessWidget {
+class ActivityScreen extends StatefulWidget {
   const ActivityScreen({super.key});
 
-  Future<void> _deleteListing(BuildContext context, String docId, String imageUrl) async {
-    bool? confirm = await showDialog(
+  @override
+  State<ActivityScreen> createState() => _ActivityScreenState();
+}
+
+class _ActivityScreenState extends State<ActivityScreen> {
+  final SupabaseClient _supabase = Supabase.instance.client;
+
+  // Selection Logic
+  bool _isSelectionMode = false;
+  final Set<String> _selectedIds = {};
+
+  // Color Palette
+  final Color _primaryColor = const Color(0xFF3F51B5); // Deep Indigo
+  final Color _backgroundColor = const Color(0xFFF8F9FA); // Off-white
+  final Color _textPrimary = const Color(0xFF2D3436); // Charcoal
+  final Color _textSecondary = const Color(0xFF636E72); // Slate Grey
+
+  void _toggleSelection(String id) {
+    HapticFeedback.lightImpact(); // Added for a premium feel
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+        if (_selectedIds.isEmpty) _isSelectionMode = false;
+      } else {
+        _selectedIds.add(id);
+        _isSelectionMode = true;
+      }
+    });
+  }
+
+  Future<void> _deleteSelected(String table) async {
+    try {
+      final confirm = await _showDeleteConfirm();
+      if (confirm != true) return;
+
+      await _supabase
+          .from(table)
+          .delete()
+          .inFilter('id', _selectedIds.toList());
+
+      setState(() {
+        _selectedIds.clear();
+        _isSelectionMode = false;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text("Successfully removed"),
+            backgroundColor: _textPrimary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Error: $e"),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<bool?> _showDeleteConfirm() {
+    return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Delete Listing?"),
-        content: const Text("This will permanently remove your space."),
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          "Confirm Delete",
+          style: TextStyle(color: _textPrimary, fontWeight: FontWeight.bold),
+        ),
+        content: Text(
+          "Are you sure you want to remove ${_selectedIds.length} item(s)?",
+          style: TextStyle(color: _textSecondary),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text("Delete", style: TextStyle(color: Colors.red))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text("Cancel", style: TextStyle(color: _textSecondary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Delete", style: TextStyle(color: Colors.white)),
+          ),
         ],
       ),
     );
-
-    if (confirm == true) {
-      await FirebaseFirestore.instance.collection('spaces').doc(docId).delete();
-      if (imageUrl.contains('firebase')) {
-        await FirebaseStorage.instance.refFromURL(imageUrl).delete();
-      }
-    }
   }
 
   @override
@@ -34,79 +115,220 @@ class ActivityScreen extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
+        backgroundColor: _backgroundColor,
         appBar: AppBar(
-          title: const Text("My Activity", style: TextStyle(color: Colors.white)),
-          backgroundColor: Colors.indigoAccent,
-          iconTheme: const IconThemeData(color: Colors.white),
-          bottom: const TabBar(
-            indicatorColor: Colors.white,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            tabs: [
-              Tab(icon: Icon(Icons.history), text: "Bookings"),
-              Tab(icon: Icon(Icons.business_center), text: "My Listings"),
+          backgroundColor: Colors.white,
+          elevation: 0.5, // Subtle shadow for separation
+          systemOverlayStyle:
+              SystemUiOverlayStyle.dark, // Makes status bar icons visible
+          title: Text(
+            _isSelectionMode
+                ? "${_selectedIds.length} Selected"
+                : "My Activity",
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: _textPrimary,
+              fontSize: 20,
+            ),
+          ),
+          leading: _isSelectionMode
+              ? IconButton(
+                  icon: Icon(Icons.close, color: _textPrimary),
+                  onPressed: () => setState(() {
+                    _isSelectionMode = false;
+                    _selectedIds.clear();
+                  }),
+                )
+              : null,
+          actions: [
+            if (_isSelectionMode)
+              Builder(
+                builder: (innerContext) {
+                  return IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: Colors.redAccent,
+                    ),
+                    onPressed: () {
+                      final tabIndex = DefaultTabController.of(
+                        innerContext,
+                      ).index;
+                      _deleteSelected(tabIndex == 0 ? 'bookings' : 'spaces');
+                    },
+                  );
+                },
+              ),
+          ],
+          bottom: TabBar(
+            indicatorColor: _primaryColor,
+            indicatorWeight: 3,
+            labelColor: _primaryColor,
+            unselectedLabelColor: _textSecondary,
+            labelStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+            ),
+            onTap: (index) {
+              if (_isSelectionMode) {
+                setState(() {
+                  _isSelectionMode = false;
+                  _selectedIds.clear();
+                });
+              }
+            },
+            tabs: const [
+              Tab(text: "Bookings"),
+              Tab(text: "My Listings"),
             ],
           ),
         ),
-        body: BlocBuilder<AuthenticationBloc, AuthenticationState>(
-          builder: (context, state) {
-            final userId = state.user?.userId ?? '';
-            return TabBarView(
-              children: [
-                _buildBookingsTab(context, userId),
-                _buildListingsTab(context, userId),
-              ],
-            );
-          },
+        body: TabBarView(
+          children: [
+            _buildListStream('bookings', isBooking: true),
+            _buildListStream('spaces', isBooking: false),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildBookingsTab(BuildContext context, String userId) {
-    return FutureBuilder<List<Booking>>(
-      future: context.read<UserRepository>().getBookings(userId),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-        if (!snapshot.hasData || snapshot.data!.isEmpty) return const Center(child: Text("No bookings yet."));
-        return ListView.builder(
-          padding: const EdgeInsets.all(15),
-          itemCount: snapshot.data!.length,
-          itemBuilder: (context, index) {
-            final booking = snapshot.data![index];
-            return Card(
-              child: ListTile(
-                leading: const Icon(Icons.event, color: Colors.indigoAccent),
-                title: Text(booking.spaceName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text("Date: ${booking.bookingDate.day}/${booking.bookingDate.month}/${booking.bookingDate.year}"),
-                trailing: Text(booking.price, style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
+  Widget _buildListStream(String table, {required bool isBooking}) {
+    final userId = _supabase.auth.currentUser?.id;
+    final userField = isBooking ? 'user_id' : 'owner_id';
 
-  Widget _buildListingsTab(BuildContext context, String userId) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('spaces').where('userId', isEqualTo: userId).snapshots(),
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _supabase
+          .from(table)
+          .stream(primaryKey: ['id'])
+          .eq(userField, userId ?? '')
+          .order('created_at'),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = snapshot.data!.docs;
-        if (docs.isEmpty) return const Center(child: Text("You haven't listed any spaces."));
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Center(child: CircularProgressIndicator(color: _primaryColor));
+        }
+
+        final data = snapshot.data ?? [];
+
+        if (data.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isBooking ? Icons.calendar_today : Icons.storefront_outlined,
+                  size: 64,
+                  color: _textSecondary.withOpacity(0.2),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  isBooking ? "No bookings yet" : "No listings yet",
+                  style: TextStyle(color: _textSecondary, fontSize: 16),
+                ),
+              ],
+            ),
+          );
+        }
+
         return ListView.builder(
-          padding: const EdgeInsets.all(15),
-          itemCount: docs.length,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          itemCount: data.length,
           itemBuilder: (context, index) {
-            final data = docs[index].data() as Map<String, dynamic>;
-            return Card(
-              child: ListTile(
-                leading: data['image'] != null ? Image.network(data['image'], width: 50, fit: BoxFit.cover) : const Icon(Icons.image),
-                title: Text(data['name'] ?? 'Unnamed Space'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: () => _deleteListing(context, docs[index].id, data['image'] ?? ''),
+            final item = data[index];
+            final id = item['id'].toString();
+            final isSelected = _selectedIds.contains(id);
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: GestureDetector(
+                onLongPress: () => _toggleSelection(id),
+                onTap: () {
+                  if (_isSelectionMode) {
+                    _toggleSelection(id);
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? _primaryColor.withOpacity(0.05)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isSelected ? _primaryColor : Colors.transparent,
+                      width: 1.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 75,
+                        height: 75,
+                        decoration: BoxDecoration(
+                          color: _backgroundColor,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: item['image_url'] != null
+                              ? Image.network(
+                                  item['image_url'],
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      Icon(
+                                        Icons.broken_image,
+                                        color: _textSecondary.withOpacity(0.3),
+                                      ),
+                                )
+                              : Icon(
+                                  Icons.image_outlined,
+                                  color: _textSecondary.withOpacity(0.3),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item['title'] ?? item['name'] ?? 'Untitled',
+                              style: TextStyle(
+                                color: _textPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 17,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              isBooking
+                                  ? "Date: ${item['booking_date'] ?? 'N/A'}"
+                                  : "Price: KSh ${item['price']}/day",
+                              style: TextStyle(
+                                color: _textSecondary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_isSelectionMode)
+                        Icon(
+                          isSelected
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
+                          color: _primaryColor,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             );

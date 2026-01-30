@@ -19,13 +19,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // We use LayoutBuilder to get the exact constraints of the screen
     return Scaffold(
       backgroundColor: Colors.black,
+      // Important: false allows the background image to stay fixed while the keyboard slides up
       resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          // 1. Background Image
+          // 1. High-Quality Background Image
           Positioned.fill(
             child: Image.network(
               'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=2000',
@@ -33,61 +33,78 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             ),
           ),
 
-          // 2. Dark Overlay
+          // 2. Gradient Dark Overlay for Readability
           Positioned.fill(
-            child: Container(color: Colors.black.withOpacity(0.65)),
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withOpacity(0.3),
+                    Colors.black.withOpacity(0.8),
+                    Colors.black,
+                  ],
+                ),
+              ),
+            ),
           ),
 
-          // 3. Centered Content Layer
+          // 3. Main Content
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
+                  // Adjust padding when keyboard is visible
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.of(context).viewInsets.bottom,
+                  ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      // This ensures the column takes up at least the full screen height
                       minHeight: constraints.maxHeight,
                     ),
                     child: IntrinsicHeight(
                       child: Column(
-                        // THE FIX: Centering vertically
                         mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          // Logo Section
-                          ShaderMask(
-                            shaderCallback: (bounds) => const LinearGradient(
-                              colors: [Color(0xFF6A11CB), Color(0xFF2575FC)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ).createShader(bounds),
-                            child: Text(
-                              "SpaceShare",
-                              style: GoogleFonts.outfit(
-                                fontSize: 52,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: -1.5,
-                              ),
-                            ),
-                          ),
+                          const SizedBox(height: 40),
+
+                          // Brand Logo Section
+                          _buildLogo(),
+
                           Text(
                             "Smart living, shared space.",
                             style: GoogleFonts.outfit(
                               color: Colors.white70,
                               fontSize: 16,
                               letterSpacing: 1.2,
+                              fontWeight: FontWeight.w300,
                             ),
                           ),
-                          
-                          const SizedBox(height: 40),
 
-                          // Auth Section
+                          const SizedBox(height: 50),
+
+                          // Auth Form Section with Animated Transition
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 400),
+                              duration: const Duration(milliseconds: 500),
+                              switchInCurve: Curves.easeIn,
+                              switchOutCurve: Curves.easeOut,
+                              transitionBuilder:
+                                  (Widget child, Animation<double> animation) {
+                                    return FadeTransition(
+                                      opacity: animation,
+                                      child: SlideTransition(
+                                        position: Tween<Offset>(
+                                          begin: const Offset(0, 0.05),
+                                          end: Offset.zero,
+                                        ).animate(animation),
+                                        child: child,
+                                      ),
+                                    );
+                                  },
                               child: isSignIn
                                   ? SignInScreen(
                                       key: const ValueKey('SignIn'),
@@ -99,6 +116,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                     ),
                             ),
                           ),
+
+                          const SizedBox(height: 40),
                         ],
                       ),
                     ),
@@ -108,6 +127,25 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLogo() {
+    return ShaderMask(
+      shaderCallback: (bounds) => const LinearGradient(
+        colors: [Color(0xFF6A11CB), Color(0xFF2575FC)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(bounds),
+      child: Text(
+        "SpaceShare",
+        style: GoogleFonts.outfit(
+          fontSize: 56,
+          fontWeight: FontWeight.w900,
+          color: Colors.white,
+          letterSpacing: -1.5,
+        ),
       ),
     );
   }

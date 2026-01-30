@@ -1,12 +1,17 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../blocs/authentication_bloc/authentication_bloc.dart';
 import 'package:user_repository/user_repository.dart';
+
+// REPLICATED COLOR VARIABLES
+const Color _primaryIndigo = Color(0xFF3F51B5);
+const Color _backgroundColor = Color(0xFFF8F9FA);
+const Color _textPrimary = Color(0xFF2D3436);
+const Color _textSecondary = Color(0xFF636E72);
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -17,39 +22,88 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isProcessing = false;
+  final SupabaseClient _supabase = Supabase.instance.client;
 
   // --- REUSABLE SNACKBAR ---
   void _showSnackBar(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.redAccent : Colors.green,
+        content: Text(
+          message,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        backgroundColor: isError ? Colors.redAccent : _primaryIndigo,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsets.all(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       ),
     );
   }
 
-  // --- 1. PASSWORD RESET LOGIC ---
+  // --- 1. SUPABASE PASSWORD RESET ---
   void _handlePasswordReset(String email) async {
     setState(() => _isProcessing = true);
     try {
-      await context.read<AuthenticationBloc>().userRepository.resetPassword(
-        email,
-      );
-
+      await _supabase.auth.resetPasswordForEmail(email);
       _showSuccessDialog(
         "Check Your Email",
-        "A password reset link has been sent to $email. Please follow the instructions to secure your account.",
+        "A password reset link has been sent to $email. Please follow the link to reset your password.",
       );
     } catch (e) {
-      _showSnackBar("Failed to send reset email.", isError: true);
+      _showSnackBar(
+        "Failed to send reset email: ${e.toString()}",
+        isError: true,
+      );
     } finally {
       setState(() => _isProcessing = false);
     }
   }
 
-  // --- 2. ACCOUNT DETAILS UPDATE ---
+  // --- 2. IMAGE PICKER & SUPABASE STORAGE ---
+  Future<void> _pickAndUploadImage(ImageSource source, String userId) async {
+    final ImagePicker picker = ImagePicker();
+    final XFile? image = await picker.pickImage(
+      source: source,
+      imageQuality: 50,
+      maxWidth: 400,
+    );
+
+    if (image == null) return;
+
+    setState(() => _isProcessing = true);
+    try {
+      final file = File(image.path);
+      final String filePath = '$userId/avatar.jpg';
+
+      await _supabase.storage.from('profiles').upload(
+            filePath,
+            file,
+            fileOptions: const FileOptions(upsert: true),
+          );
+
+      final String downloadUrl = _supabase.storage.from('profiles').getPublicUrl(filePath);
+      final timestampedUrl = '$downloadUrl?t=${DateTime.now().millisecondsSinceEpoch}';
+
+      await _supabase.from('users').update({'picture': timestampedUrl}).eq('userId', userId);
+
+      if (mounted) {
+        context.read<AuthenticationBloc>().add(AuthenticationUserChanged(
+            (context.read<AuthenticationBloc>().state.user!).copyWith(picture: timestampedUrl)));
+      }
+
+      _showSnackBar("Profile photo updated!");
+    } catch (e) {
+      debugPrint("Storage Error: $e");
+      _showSnackBar("Upload failed: Check bucket permissions", isError: true);
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
+  // --- 3. ACCOUNT DETAILS UPDATE (MODAL) ---
   void _showAccountDetails(MyUser user) {
     final nameController = TextEditingController(text: user.name);
     final phoneController = TextEditingController(text: user.phoneNumber);
@@ -58,8 +112,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: _backgroundColor,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
       ),
       builder: (context) => Padding(
         padding: EdgeInsets.only(
@@ -74,28 +129,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 50,
-                height: 5,
+                width: 40,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
+                  color: _textSecondary.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 25),
               const Text(
                 "Edit Profile",
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: _textPrimary,
+                ),
               ),
               const SizedBox(height: 25),
               TextFormField(
                 controller: nameController,
+                style: const TextStyle(color: _textPrimary),
                 decoration: _inputStyle("Full Name", Icons.person_outline),
-                validator: (val) =>
-                    val!.isEmpty ? "Name cannot be empty" : null,
+                validator: (val) => val!.isEmpty ? "Name cannot be empty" : null,
               ),
               const SizedBox(height: 15),
               TextFormField(
                 controller: phoneController,
+                style: const TextStyle(color: _textPrimary),
                 keyboardType: TextInputType.phone,
                 decoration: _inputStyle("Phone Number", Icons.phone_outlined),
               ),
@@ -105,26 +165,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 height: 55,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.indigoAccent,
+                    backgroundColor: _primaryIndigo,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(15),
                     ),
-                    elevation: 0,
                   ),
                   onPressed: () async {
                     if (formKey.currentState!.validate()) {
                       Navigator.pop(context);
                       setState(() => _isProcessing = true);
                       try {
-                        MyUser updatedUser = user.copyWith(
-                          name: nameController.text.trim(),
-                          phoneNumber: phoneController.text.trim(),
-                        );
-                        await context
-                            .read<AuthenticationBloc>()
-                            .userRepository
-                            .setUserData(updatedUser);
-                        _showSnackBar("Profile updated successfully!");
+                        final updatedName = nameController.text.trim();
+                        final updatedPhone = phoneController.text.trim();
+
+                        await _supabase.from('users').update({
+                          'name': updatedName,
+                          'phoneNumber': updatedPhone,
+                        }).eq('userId', user.userId);
+
+                        if (mounted) {
+                          context.read<AuthenticationBloc>().add(AuthenticationUserChanged(
+                              user.copyWith(name: updatedName, phoneNumber: updatedPhone)));
+                        }
+                        _showSnackBar("Profile updated!");
                       } catch (e) {
                         _showSnackBar("Update failed", isError: true);
                       } finally {
@@ -134,11 +197,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                   child: const Text(
                     "Save Changes",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -150,58 +209,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // --- UI HELPER METHODS ---
+
   InputDecoration _inputStyle(String label, IconData icon) {
     return InputDecoration(
       labelText: label,
-      prefixIcon: Icon(icon, size: 20),
+      labelStyle: const TextStyle(color: _textSecondary),
+      prefixIcon: Icon(icon, size: 20, color: _primaryIndigo),
       filled: true,
-      fillColor: Colors.grey[50],
+      fillColor: Colors.white,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: _textSecondary.withOpacity(0.1)),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
-        borderSide: BorderSide(color: Colors.grey[200]!),
+        borderSide: BorderSide(color: _textSecondary.withOpacity(0.1)),
       ),
     );
-  }
-
-  // --- 3. IMAGE PICKER & STORAGE ---
-  Future<void> _pickAndUploadImage(ImageSource source, String userId) async {
-    final ImagePicker picker = ImagePicker();
-    final XFile? image = await picker.pickImage(
-      source: source,
-      imageQuality: 50,
-      maxWidth: 400,
-    );
-
-    if (image == null) return;
-
-    setState(() => _isProcessing = true);
-    try {
-      File file = File(image.path);
-      Reference ref = FirebaseStorage.instance
-          .ref()
-          .child('user_profiles')
-          .child('$userId.jpg');
-      await ref.putFile(file);
-      String downloadUrl = await ref.getDownloadURL();
-
-      await FirebaseFirestore.instance.collection('users').doc(userId).update({
-        'picture': downloadUrl,
-      });
-      _showSnackBar("Photo updated!");
-    } catch (e) {
-      _showSnackBar("Upload failed", isError: true);
-    } finally {
-      if (mounted) setState(() => _isProcessing = false);
-    }
   }
 
   void _showImageSourceSheet(BuildContext context, String userId) {
     showModalBottomSheet(
       context: context,
+      backgroundColor: _backgroundColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -209,16 +240,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Wrap(
           children: [
             ListTile(
-              leading: const Icon(Icons.photo_library),
-              title: const Text('Gallery'),
+              leading: const Icon(Icons.photo_library, color: _primaryIndigo),
+              title: const Text('Gallery', style: TextStyle(color: _textPrimary)),
               onTap: () {
                 Navigator.pop(ctx);
                 _pickAndUploadImage(ImageSource.gallery, userId);
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_camera),
-              title: const Text('Camera'),
+              leading: const Icon(Icons.photo_camera, color: _primaryIndigo),
+              title: const Text('Camera', style: TextStyle(color: _textPrimary)),
               onTap: () {
                 Navigator.pop(ctx);
                 _pickAndUploadImage(ImageSource.camera, userId);
@@ -230,19 +261,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // --- UI COMPONENTS ---
   Widget _sectionHeader(String title) {
     return Align(
       alignment: Alignment.centerLeft,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 15),
         child: Text(
           title,
           style: const TextStyle(
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: FontWeight.bold,
-            color: Colors.indigoAccent,
-            letterSpacing: 1.1,
+            color: _primaryIndigo,
+            letterSpacing: 1.5,
           ),
         ),
       ),
@@ -254,96 +284,64 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String title,
     String? subtitle,
     required VoidCallback onTap,
+    Color? color,
   }) {
-    return Card(
-      elevation: 0,
-      color: Colors.grey[50],
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-        side: BorderSide(color: Colors.grey[200]!), // FIXED: borderSide -> side
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _textSecondary.withOpacity(0.1)),
       ),
       child: ListTile(
         onTap: onTap,
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: Colors.indigoAccent, size: 22),
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
+        leading: Icon(icon, color: color ?? _primaryIndigo, size: 24),
         title: Text(
           title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _textPrimary),
         ),
         subtitle: subtitle != null
-            ? Text(subtitle, style: const TextStyle(fontSize: 12))
+            ? Text(subtitle, style: const TextStyle(fontSize: 12, color: _textSecondary))
             : null,
-        trailing: const Icon(
-          Icons.arrow_forward_ios,
-          size: 14,
-          color: Colors.grey,
-        ),
+        trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: _textSecondary),
       ),
     );
-  }
-
-  String _getInitials(String name) {
-    if (name.isEmpty) return "U";
-    List<String> parts = name.trim().split(" ");
-    return parts.length > 1
-        ? (parts[0][0] + parts[1][0]).toUpperCase()
-        : parts[0][0].toUpperCase();
   }
 
   void _showSuccessDialog(String title, String message) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
+        backgroundColor: _backgroundColor,
+        title: Text(title, style: const TextStyle(color: _textPrimary)),
+        content: Text(message, style: const TextStyle(color: _textSecondary)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Got it"),
+            child: const Text("Got it", style: TextStyle(color: _primaryIndigo)),
           ),
         ],
       ),
     );
   }
 
-  void _showChatBox() => _showSnackBar("Support chat is coming soon!");
-  void _showAboutDialog() => showAboutDialog(
-    context: context,
-    applicationName: "SpaceShare",
-    applicationVersion: "1.0.4",
-  );
-
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
         Scaffold(
-          backgroundColor: Colors.white,
+          backgroundColor: _backgroundColor,
           appBar: AppBar(
             title: const Text(
-              "My Profile",
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: Colors.black,
-              ),
+              "Profile",
+              style: TextStyle(fontWeight: FontWeight.w900, color: _textPrimary, letterSpacing: 1),
             ),
             centerTitle: true,
-            backgroundColor: Colors.white,
+            backgroundColor: _backgroundColor,
             elevation: 0,
-            actions: [
-              IconButton(
-                onPressed: () {},
-                icon: const Icon(Icons.settings_outlined, color: Colors.black),
-              ),
-            ],
+            iconTheme: const IconThemeData(color: _textPrimary),
           ),
           body: BlocBuilder<AuthenticationBloc, AuthenticationState>(
             builder: (context, state) {
@@ -359,7 +357,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     const SizedBox(height: 20),
                     _buildProfileHeader(user),
-                    const SizedBox(height: 35),
+                    const SizedBox(height: 40),
                     _sectionHeader("ACCOUNT SETTINGS"),
                     _settingsTile(
                       icon: Icons.person_outline,
@@ -368,29 +366,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onTap: () => _showAccountDetails(user),
                     ),
                     _settingsTile(
-                      icon: Icons.shield_outlined,
-                      title: "Password & Security",
-                      subtitle: "Update your password via email",
+                      icon: Icons.lock_reset_rounded,
+                      title: "Security",
+                      subtitle: "Reset password via email",
                       onTap: () => _handlePasswordReset(user.email),
                     ),
-                    const SizedBox(height: 25),
-                    _sectionHeader("SUPPORT"),
+                    _sectionHeader("SUPPORT & LEGAL"),
                     _settingsTile(
-                      icon: Icons.help_outline,
+                      icon: Icons.help_center_outlined,
                       title: "Help Center",
-                      onTap: _showChatBox,
+                      onTap: () => _showSnackBar("Support chat is coming soon!"),
                     ),
                     _settingsTile(
                       icon: Icons.info_outline,
                       title: "About SpaceShare",
-                      onTap: _showAboutDialog,
+                      onTap: () => showAboutDialog(
+                        context: context,
+                        applicationName: "SpaceShare",
+                        applicationVersion: "1.0.4",
+                      ),
                     ),
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 30),
                     _buildSignOutButton(),
                     const SizedBox(height: 20),
-                    Text(
+                    const Text(
                       "Version 1.0.4",
-                      style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                      style: TextStyle(color: _textSecondary, fontSize: 12),
                     ),
                     const SizedBox(height: 40),
                   ],
@@ -401,10 +402,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         if (_isProcessing)
           Container(
-            color: Colors.black26,
-            child: const Center(
-              child: CircularProgressIndicator(color: Colors.indigoAccent),
-            ),
+            color: Colors.white70,
+            child: const Center(child: CircularProgressIndicator(color: _primaryIndigo)),
           ),
       ],
     );
@@ -417,28 +416,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
           alignment: Alignment.bottomRight,
           children: [
             Container(
+              padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.indigoAccent.withOpacity(0.2),
-                  width: 4,
-                ),
+                border: Border.all(color: _primaryIndigo, width: 2),
               ),
               child: CircleAvatar(
                 radius: 60,
-                backgroundColor: Colors.grey[100],
-                backgroundImage:
-                    (user.picture != null && user.picture!.isNotEmpty)
+                backgroundColor: Colors.white,
+                backgroundImage: (user.picture != null && user.picture!.isNotEmpty)
                     ? NetworkImage(user.picture!)
                     : null,
                 child: (user.picture == null || user.picture!.isEmpty)
                     ? Text(
-                        _getInitials(user.name),
+                        user.name.isNotEmpty ? user.name.substring(0, 1).toUpperCase() : "?",
                         style: const TextStyle(
-                          fontSize: 36,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.indigoAccent,
-                        ),
+                            fontSize: 40, fontWeight: FontWeight.bold, color: _primaryIndigo),
                       )
                     : null,
               ),
@@ -447,45 +440,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onTap: () => _showImageSourceSheet(context, user.userId),
               child: const CircleAvatar(
                 radius: 18,
-                backgroundColor: Colors.indigoAccent,
-                child: Icon(Icons.camera_alt, size: 16, color: Colors.white),
+                backgroundColor: _primaryIndigo,
+                child: Icon(Icons.edit, size: 16, color: Colors.white),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 15),
+        const SizedBox(height: 20),
         Text(
           user.name,
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: _textPrimary),
         ),
-        Text(
-          user.email,
-          style: TextStyle(color: Colors.grey[600], fontSize: 14),
-        ),
+        const SizedBox(height: 4),
+        Text(user.email, style: const TextStyle(color: _textSecondary, fontSize: 14)),
       ],
     );
   }
 
   Widget _buildSignOutButton() {
     return InkWell(
-      onTap: () =>
-          context.read<AuthenticationBloc>().add(const SignOutRequired()),
-      borderRadius: BorderRadius.circular(15),
+      onTap: () => context.read<AuthenticationBloc>().add(const SignOutRequired()),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.symmetric(vertical: 18),
         decoration: BoxDecoration(
-          color: Colors.red.withOpacity(0.05),
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: Colors.red.withOpacity(0.1)),
+          color: Colors.redAccent.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.redAccent.withOpacity(0.2)),
         ),
         child: const Center(
           child: Text(
             "Sign Out",
-            style: TextStyle(
-              color: Colors.red,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
+            style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 16),
           ),
         ),
       ),
@@ -505,18 +491,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Container(
               height: 25,
               width: 150,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(5),
-              ),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
             ),
-            const SizedBox(height: 10),
-            Container(
-              height: 15,
-              width: 200,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(5),
+            const SizedBox(height: 40),
+            ...List.generate(
+              3,
+              (i) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                height: 60,
+                width: double.infinity,
+                decoration:
+                    BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)),
               ),
             ),
           ],

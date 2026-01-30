@@ -1,12 +1,9 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:uuid/uuid.dart';
-import '../../blocs/authentication_bloc/authentication_bloc.dart';
-// Ensure this import points to your property model file
-import '../models/property.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:user_repository/user_repository.dart';
 
 class CreatePropertyScreen extends StatefulWidget {
   const CreatePropertyScreen({super.key});
@@ -17,13 +14,21 @@ class CreatePropertyScreen extends StatefulWidget {
 
 class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
   final _formKey = GlobalKey<FormState>();
+  final SupabaseClient _supabase = Supabase.instance.client;
 
-  // Controllers matching your Property Model
+  // Airy & Professional Theme Colors
+  final Color _accentColor = Colors.indigoAccent;
+  final Color _bgLight = Colors.white;
+  final Color _textMain = const Color(0xFF1A1A1A);
+  final Color _textSecondary = Colors.black54;
+  final Color _fieldFill = const Color(0xFFF8F9FA);
+
+  // Controllers
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _priceController = TextEditingController();
   final _locationController = TextEditingController();
-  String _selectedType = "Office"; // Default type
+  String _selectedType = "Office";
 
   final List<String> _propertyTypes = [
     "Office",
@@ -32,259 +37,256 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
     "Apartment",
     "Shop",
   ];
-
-  List<XFile> _selectedImages = [];
+  final List<XFile> _selectedImages = [];
   bool _isSaving = false;
+
+  InputDecoration _buildInputDecoration(String label, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(color: _textSecondary, fontSize: 14),
+      prefixIcon: Icon(icon, size: 20, color: _accentColor),
+      filled: true,
+      fillColor: _fieldFill,
+      contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: Colors.grey.withOpacity(0.1)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: _accentColor, width: 1.5),
+      ),
+    );
+  }
 
   Future<void> _pickImages() async {
     final ImagePicker picker = ImagePicker();
-    final List<XFile> images = await picker.pickMultiImage();
-    if (images.isNotEmpty) {
-      setState(() {
-        _selectedImages.addAll(images);
-      });
+    try {
+      final List<XFile> images = await picker.pickMultiImage();
+      if (images.isNotEmpty) {
+        setState(() => _selectedImages.addAll(images));
+      }
+    } catch (e) {
+      _showSnackBar("Failed to pick images", isError: true);
     }
   }
 
-  Future<List<String>> _uploadImages(String propertyId) async {
+  Future<List<String>> _uploadImagesToSupabase(String propertyId) async {
     List<String> urls = [];
     for (var i = 0; i < _selectedImages.length; i++) {
-      File file = File(_selectedImages[i].path);
-      Reference ref = FirebaseStorage.instance
-          .ref()
-          .child('properties')
-          .child(propertyId)
-          .child('image_$i.jpg');
-      await ref.putFile(file);
-      String url = await ref.getDownloadURL();
-      urls.add(url);
+      final file = File(_selectedImages[i].path);
+      final fileName = 'img_${DateTime.now().microsecondsSinceEpoch}_$i.jpg';
+      final filePath =
+          '${_supabase.auth.currentUser!.id}/$propertyId/$fileName';
+
+      await _supabase.storage.from('space-images').upload(filePath, file);
+      final String publicUrl = _supabase.storage
+          .from('space-images')
+          .getPublicUrl(filePath);
+      urls.add(publicUrl);
     }
     return urls;
   }
 
   void _saveProperty() async {
-    if (_formKey.currentState!.validate()) {
-      if (_selectedImages.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Please add at least one image")),
-        );
-        return;
-      }
-
-      setState(() => _isSaving = true);
-      try {
-        final userId = context.read<AuthenticationBloc>().state.user!.userId;
-        final propertyId = const Uuid().v4();
-
-        // 1. Upload Images
-        List<String> imageUrls = await _uploadImages(propertyId);
-
-        // 2. Create Property Object matching your Model
-        Property newProperty = Property(
-          propertyId: propertyId,
-          ownerId: userId,
-          name: _nameController.text.trim(),
-          description: _descriptionController.text.trim(),
-          type: _selectedType,
-          price: double.parse(_priceController.text.trim()),
-          location: _locationController.text.trim(),
-          imageUrls: imageUrls,
-          isAvailable: true,
-          views: 0,
-          createdAt: DateTime.now(),
-        );
-
-        // 3. Save to Firestore via Repository
-        await context.read<AuthenticationBloc>().userRepository.createProperty(
-          newProperty,
-        );
-
-        if (mounted) {
-          Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Property listed successfully!")),
-          );
-        }
-      } catch (e) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("Error: ${e.toString()}")));
-      } finally {
-        if (mounted) setState(() => _isSaving = false);
-      }
+    if (!_formKey.currentState!.validate()) return;
+    if (_selectedImages.isEmpty) {
+      _showSnackBar("Please add at least one image", isError: true);
+      return;
     }
+
+    setState(() => _isSaving = true);
+    try {
+      final user = _supabase.auth.currentUser;
+      if (user == null) throw Exception("User not authenticated");
+
+      final String propertyId = 'prop_${DateTime.now().millisecondsSinceEpoch}';
+      List<String> imageUrls = await _uploadImagesToSupabase(propertyId);
+
+      // Constructing data manually to ensure it matches the airy "spaces" table structure
+      final Map<String, dynamic> propertyData = {
+        'id': propertyId,
+        'owner_id': user.id,
+        'title': _nameController.text.trim(),
+        'description': _descriptionController.text.trim(),
+        'price': int.tryParse(_priceController.text.trim()) ?? 0,
+        'image_url': imageUrls.first, // Primary image
+        'category': _selectedType,
+        'location': _locationController.text.trim(),
+        'created_at': DateTime.now().toIso8601String(),
+      };
+
+      await _supabase.from('spaces').insert(propertyData);
+
+      if (mounted) {
+        Navigator.pop(context);
+        _showSnackBar("Property listed successfully!");
+      }
+    } catch (e) {
+      _showSnackBar("Error: ${e.toString()}", isError: true);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _showSnackBar(String msg, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.redAccent : _accentColor,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _bgLight,
       appBar: AppBar(
-        title: const Text(
-          "List a Space",
-          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
+        title: Text(
+          "LIST A SPACE",
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: _accentColor,
+            letterSpacing: 1.5,
+          ),
         ),
         backgroundColor: Colors.white,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.black),
+        centerTitle: true,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        iconTheme: IconThemeData(color: _textMain),
       ),
-      body: _isSaving
-          ? const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 10),
-                  Text("Uploading Listing..."),
-                ],
-              ),
-            )
-          : Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildImageSection(),
-                    const SizedBox(height: 25),
+      body: Stack(
+        children: [_buildForm(), if (_isSaving) _buildLoadingOverlay()],
+      ),
+    );
+  }
 
-                    _buildLabel("Property Name"),
-                    _buildTextField(
-                      _nameController,
-                      "e.g. Modern Creative Studio",
-                      Icons.business,
-                    ),
-
-                    const SizedBox(height: 15),
-                    _buildLabel("Location"),
-                    _buildTextField(
-                      _locationController,
-                      "e.g. Nairobi, Kenya",
-                      Icons.location_on_outlined,
-                    ),
-
-                    const SizedBox(height: 15),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _buildLabel("Type"),
-                              _buildTypeDropdown(),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _buildLabel("Price per Day"),
-                              _buildTextField(
-                                _priceController,
-                                "0.00",
-                                Icons.attach_money,
-                                isNumber: true,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 15),
-                    _buildLabel("Description"),
-                    _buildTextField(
-                      _descriptionController,
-                      "Tell us about the space...",
-                      Icons.description_outlined,
-                      maxLines: 4,
-                    ),
-
-                    const SizedBox(height: 30),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 55,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.indigoAccent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: _saveProperty,
-                        child: const Text(
-                          "Post Listing",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+  Widget _buildLoadingOverlay() {
+    return Container(
+      color: Colors.white.withOpacity(0.9),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: _accentColor),
+            const SizedBox(height: 20),
+            Text(
+              "Publishing space...",
+              style: TextStyle(color: _textMain, fontWeight: FontWeight.bold),
             ),
-    );
-  }
-
-  // --- UI Helper Widgets ---
-
-  Widget _buildLabel(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          color: Colors.black87,
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildTextField(
-    TextEditingController controller,
-    String hint,
-    IconData icon, {
-    int maxLines = 1,
-    bool isNumber = false,
-  }) {
-    return TextFormField(
-      controller: controller,
-      maxLines: maxLines,
-      keyboardType: isNumber ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: Icon(icon, size: 20),
-        filled: true,
-        fillColor: Colors.grey[100],
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+  Widget _buildForm() {
+    return Form(
+      key: _formKey,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildImageSection(),
+            const SizedBox(height: 32),
+            _buildSectionHeader("Basic Information"),
+            TextFormField(
+              controller: _nameController,
+              style: TextStyle(color: _textMain),
+              decoration: _buildInputDecoration(
+                "Property Name",
+                Icons.business_rounded,
+              ),
+              validator: (val) => val!.isEmpty ? "Required" : null,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _locationController,
+              style: TextStyle(color: _textMain),
+              decoration: _buildInputDecoration(
+                "Location (City/Area)",
+                Icons.location_on_rounded,
+              ),
+              validator: (val) => val!.isEmpty ? "Required" : null,
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(child: _buildTypeDropdown()),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: TextFormField(
+                    controller: _priceController,
+                    style: TextStyle(color: _textMain),
+                    keyboardType: TextInputType.number,
+                    decoration: _buildInputDecoration(
+                      "Price / Day",
+                      Icons.payments_rounded,
+                    ),
+                    validator: (val) => val!.isEmpty ? "Required" : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _buildSectionHeader("Description"),
+            TextFormField(
+              controller: _descriptionController,
+              style: TextStyle(color: _textMain),
+              maxLines: 4,
+              decoration: _buildInputDecoration(
+                "Describe amenities, rules, etc.",
+                Icons.notes_rounded,
+              ),
+              validator: (val) => val!.isEmpty ? "Required" : null,
+            ),
+            const SizedBox(height: 40),
+            _buildSubmitButton(),
+            const SizedBox(height: 40),
+          ],
         ),
       ),
-      validator: (val) => val!.isEmpty ? "Required" : null,
     );
   }
+
+  Widget _buildSectionHeader(String title) => Padding(
+    padding: const EdgeInsets.only(bottom: 12, left: 4),
+    child: Text(
+      title.toUpperCase(),
+      style: TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 12,
+        color: _textSecondary,
+        letterSpacing: 1.2,
+      ),
+    ),
+  );
 
   Widget _buildTypeDropdown() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.grey[100],
-        borderRadius: BorderRadius.circular(12),
+        color: _fieldFill,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.withOpacity(0.1)),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: _selectedType,
           isExpanded: true,
+          dropdownColor: Colors.white,
+          style: TextStyle(
+            color: _textMain,
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+          ),
           items: _propertyTypes
-              .map((type) => DropdownMenuItem(value: type, child: Text(type)))
+              .map((t) => DropdownMenuItem(value: t, child: Text(t)))
               .toList(),
           onChanged: (val) => setState(() => _selectedType = val!),
         ),
@@ -294,64 +296,110 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
 
   Widget _buildImageSection() {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _selectedImages.isEmpty
-            ? GestureDetector(
-                onTap: _pickImages,
-                child: Container(
-                  height: 160,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: Colors.indigoAccent.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.indigoAccent.withOpacity(0.2),
-                      style: BorderStyle.solid,
-                    ),
-                  ),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.add_a_photo_outlined,
-                        size: 40,
-                        color: Colors.indigoAccent,
-                      ),
-                      SizedBox(height: 8),
-                      Text(
-                        "Add Property Photos",
-                        style: TextStyle(color: Colors.indigoAccent),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : SizedBox(
-                height: 100,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _selectedImages.length,
-                  itemBuilder: (ctx, i) => Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        File(_selectedImages[i].path),
-                        width: 100,
-                        height: 100,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-        if (_selectedImages.isNotEmpty)
-          TextButton.icon(
-            onPressed: _pickImages,
-            icon: const Icon(Icons.add),
-            label: const Text("Add More"),
+        _buildSectionHeader("Gallery"),
+        SizedBox(
+          height: 120,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemCount: _selectedImages.length + 1,
+            itemBuilder: (ctx, i) {
+              if (i == _selectedImages.length) {
+                return _buildAddImageButton();
+              }
+              return _buildImageThumbnail(i);
+            },
           ),
+        ),
       ],
+    );
+  }
+
+  Widget _buildAddImageButton() {
+    return GestureDetector(
+      onTap: _pickImages,
+      child: Container(
+        width: 100,
+        margin: const EdgeInsets.only(right: 12),
+        decoration: BoxDecoration(
+          color: _fieldFill,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _accentColor.withOpacity(0.2),
+            width: 1.5,
+            style: BorderStyle.solid,
+          ),
+        ),
+        child: Icon(
+          Icons.add_photo_alternate_outlined,
+          color: _accentColor,
+          size: 30,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImageThumbnail(int index) {
+    return Container(
+      margin: const EdgeInsets.only(right: 12),
+      child: Stack(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.grey.withOpacity(0.1)),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.file(
+                File(_selectedImages[index].path),
+                width: 110,
+                height: 110,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: GestureDetector(
+              onTap: () => setState(() => _selectedImages.removeAt(index)),
+              child: CircleAvatar(
+                radius: 12,
+                backgroundColor: Colors.white.withOpacity(0.9),
+                child: Icon(Icons.close, size: 14, color: Colors.redAccent),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubmitButton() {
+    return SizedBox(
+      width: double.infinity,
+      height: 60,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _accentColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+        ),
+        onPressed: _isSaving ? null : _saveProperty,
+        child: const Text(
+          "PUBLISH LISTING",
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 1.1,
+          ),
+        ),
+      ),
     );
   }
 }

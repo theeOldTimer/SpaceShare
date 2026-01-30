@@ -18,15 +18,14 @@ class MyUser extends Equatable {
 
   /// Represents an unauthenticated or empty user state.
   static const empty = MyUser(
-    userId: '', 
-    email: '', 
-    name: '', 
-    picture: '', 
-    phoneNumber: ''
+    userId: '',
+    email: '',
+    name: '',
+    picture: '',
+    phoneNumber: '',
   );
 
   /// Helper method to create a new instance with updated fields.
-  /// This fixes the "copyWith isn't defined" error in ProfileScreen.
   MyUser copyWith({
     String? userId,
     String? email,
@@ -43,7 +42,31 @@ class MyUser extends Equatable {
     );
   }
 
-  /// Converts Model to Entity to be sent to Firestore.
+  /// NEW: Creates a MyUser instance from a Supabase Map (JSON).
+  /// This matches the column names in your PostgreSQL 'profiles' table.
+  factory MyUser.fromMap(Map<String, dynamic> map, {String? email}) {
+    return MyUser(
+      userId: map['id'] ?? '',
+      email:
+          email ??
+          '', // Email usually comes from Supabase Auth, not the profile table
+      name: map['full_name'] ?? '',
+      picture: map['avatar_url'],
+      phoneNumber: map['phone_number'],
+    );
+  }
+
+  /// NEW: Converts Model to a Map for Supabase insertion/updates.
+  Map<String, dynamic> toMap() {
+    return {
+      'id': userId,
+      'full_name': name,
+      'avatar_url': picture,
+      'phone_number': phoneNumber,
+    };
+  }
+
+  /// Converts Model to Entity (Kept for compatibility with your existing structure).
   MyUserEntity toEntity() {
     return MyUserEntity(
       userId: userId,

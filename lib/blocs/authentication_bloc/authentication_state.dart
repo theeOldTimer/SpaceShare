@@ -11,16 +11,22 @@ class AuthenticationState extends Equatable {
     this.user,
   });
 
-  /// The initial state when the app is first opening
+  /// The initial state while the app checks for an existing Supabase session
   const AuthenticationState.unknown() : this._();
 
-  /// State used when Firebase confirms a valid user session
+  /// State used when Supabase confirms a valid user and profile exist
   const AuthenticationState.authenticated(MyUser user)
-      : this._(status: AuthenticationStatus.authenticated, user: user);
+    : this._(status: AuthenticationStatus.authenticated, user: user);
 
-  /// State used when there is no user logged in
+  /// State used when there is no active session or the user has logged out
   const AuthenticationState.unauthenticated()
-      : this._(status: AuthenticationStatus.unauthenticated);
+    : this._(status: AuthenticationStatus.unauthenticated);
+
+  // --- Helper Getters ---
+
+  bool get isAuthenticated => status == AuthenticationStatus.authenticated;
+  bool get isUnauthenticated => status == AuthenticationStatus.unauthenticated;
+  bool get isUnknown => status == AuthenticationStatus.unknown;
 
   @override
   List<Object?> get props => [status, user];

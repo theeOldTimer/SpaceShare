@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class PropertyEntity {
   final String propertyId;
   final String ownerId;
@@ -23,31 +21,33 @@ class PropertyEntity {
     required this.isAvailable,
   });
 
-  Map<String, Object?> toDocument() {
+  /// Convert Entity to Map for Supabase
+  Map<String, dynamic> toMap() {
     return {
-      'propertyId': propertyId,
-      'ownerId': ownerId,
-      'name': name,
+      'id': propertyId,
+      'host_id': ownerId,
+      'title': name,
       'description': description,
-      'type': type,
-      'price': price,
+      'property_type': type,
+      'price_per_night': price,
       'location': location,
-      'imageUrls': imageUrls,
-      'isAvailable': isAvailable,
+      'image_urls': imageUrls,
+      'is_available': isAvailable,
     };
   }
 
-  static PropertyEntity fromDocument(Map<String, dynamic> doc) {
+  /// Convert Supabase Map to Entity
+  static PropertyEntity fromMap(Map<String, dynamic> map) {
     return PropertyEntity(
-      propertyId: doc['propertyId'] ?? '',
-      ownerId: doc['ownerId'] ?? '',
-      name: doc['name'] ?? '',
-      description: doc['description'] ?? '',
-      type: doc['type'] ?? '',
-      price: (doc['price'] as num).toDouble(),
-      location: doc['location'] ?? '',
-      imageUrls: List<String>.from(doc['imageUrls'] ?? []),
-      isAvailable: doc['isAvailable'] ?? true,
+      propertyId: map['id']?.toString() ?? '',
+      ownerId: map['host_id'] ?? '',
+      name: map['title'] ?? '',
+      description: map['description'] ?? '',
+      type: map['property_type'] ?? '',
+      price: (map['price_per_night'] as num?)?.toDouble() ?? 0.0,
+      location: map['location'] ?? '',
+      imageUrls: List<String>.from(map['image_urls'] ?? []),
+      isAvailable: map['is_available'] ?? true,
     );
   }
 }

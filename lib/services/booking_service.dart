@@ -1,35 +1,50 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-// FIX 1: Use the correct project name 'spaceshare_project'
-import 'package:spaceshare_project/services/mpesa_service.dart';
-// FIX 2: Use the package import for user_repository instead of the relative path
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:user_repository/user_repository.dart';
 
 class BookingService {
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final _supabase = Supabase.instance.client;
 
-  // Save a new booking to Firestore
+  // 1. Save a new booking to Supabase
   Future<void> createBooking(Booking booking) async {
     try {
-      await _db
-          .collection('bookings')
-          .doc(booking.bookingId)
-          .set(booking.toDocument());
-      print("Booking saved successfully!");
+      await _supabase
+          .from('bookings')
+          .insert(
+            // FIX: Changed from toMap() back to toDocument()
+            // to match the method defined in your SupabaseUserRepo / Booking model
+            booking.toDocument(),
+          );
+      print("Booking saved to Supabase successfully!");
     } catch (e) {
       print("Error saving booking: $e");
       rethrow;
     }
   }
 
-  // Update booking status
+  // 2. Update booking status
   Future<void> updateBookingStatus(
     String bookingId,
     String status, {
     String? checkoutId,
   }) async {
-    await _db.collection('bookings').doc(bookingId).update({
-      'status': status,
-      if (checkoutId != null) 'checkoutRequestId': checkoutId,
-    });
+    try {
+      await _supabase
+          .from('bookings')
+          .update({
+            'status': status,
+            if (checkoutId != null) 'checkout_request_id': checkoutId,
+          })
+          .eq('id', bookingId);
+    } catch (e) {
+      print("Error updating status: $e");
+    }
+  }
+
+  // 3. REAL-TIME: Listen for payment status changes
+  Stream<List<Map<String, dynamic>>> watchBookingStatus(String bookingId) {
+    return _supabase
+        .from('bookings')
+        .stream(primaryKey: ['id'])
+        .eq('id', bookingId);
   }
 }

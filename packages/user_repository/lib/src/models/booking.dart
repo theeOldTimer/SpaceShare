@@ -1,50 +1,68 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class Booking {
-  final String bookingId;
+  final String id;
+  final String spaceId;
   final String userId;
-  final String userName;
   final String spaceName;
-  final String price;
-  final DateTime bookingDate;
+  final double totalPrice;
   final String status;
+  // This links the M-Pesa transaction to this specific booking
   final String? checkoutRequestId;
 
   Booking({
-    required this.bookingId,
+    required this.id,
+    required this.spaceId,
     required this.userId,
-    required this.userName,
     required this.spaceName,
-    required this.price,
-    required this.bookingDate,
-    this.status = 'pending',
+    required this.totalPrice,
+    required this.status,
     this.checkoutRequestId,
   });
 
+  /// Converts the Booking object into a Map for Supabase.
+  /// The keys here MUST match your Supabase table column names.
   Map<String, dynamic> toDocument() {
     return {
-      'bookingId': bookingId,
-      'userId': userId,
-      'userName': userName,
-      'spaceName': spaceName,
-      'price': price,
-      'bookingDate': bookingDate,
+      'id': id,
+      'space_id': spaceId,
+      'user_id': userId,
+      'space_name': spaceName,
+      'total_price': totalPrice,
       'status': status,
-      'checkoutRequestId': checkoutRequestId,
+      'checkout_request_id': checkoutRequestId, // Matches DB column
     };
   }
 
+  /// Creates a Booking object from a Supabase row.
   static Booking fromDocument(Map<String, dynamic> doc) {
     return Booking(
-      bookingId: doc['bookingId'] ?? '',
-      userId: doc['userId'] ?? '',
-      userName: doc['userName'] ?? '',
-      spaceName: doc['spaceName'] ?? '',
-      price: doc['price'] ?? '',
-      // This line works now because of the import
-      bookingDate: (doc['bookingDate'] as Timestamp).toDate(),
+      id: doc['id']?.toString() ?? '',
+      spaceId: doc['space_id']?.toString() ?? '',
+      userId: doc['user_id']?.toString() ?? '',
+      spaceName: doc['space_name'] ?? 'Unknown Space',
+      totalPrice: (doc['total_price'] ?? 0).toDouble(),
       status: doc['status'] ?? 'pending',
-      checkoutRequestId: doc['checkoutRequestId'],
+      checkoutRequestId: doc['checkout_request_id']?.toString(),
+    );
+  }
+
+  /// Helper to create a new Booking instance with updated fields
+  Booking copyWith({
+    String? id,
+    String? spaceId,
+    String? userId,
+    String? spaceName,
+    double? totalPrice,
+    String? status,
+    String? checkoutRequestId,
+  }) {
+    return Booking(
+      id: id ?? this.id,
+      spaceId: spaceId ?? this.spaceId,
+      userId: userId ?? this.userId,
+      spaceName: spaceName ?? this.spaceName,
+      totalPrice: totalPrice ?? this.totalPrice,
+      status: status ?? this.status,
+      checkoutRequestId: checkoutRequestId ?? this.checkoutRequestId,
     );
   }
 }

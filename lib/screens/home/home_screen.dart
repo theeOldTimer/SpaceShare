@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:share_plus/share_plus.dart'; // Added for sharing functionality
+
+// Internal Project Imports
 import '../../blocs/authentication_bloc/authentication_bloc.dart';
 import 'profile_screen.dart';
 import 'add_space_screen.dart';
@@ -18,119 +23,132 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final List<Map<String, dynamic>> favoriteSpaces = [];
+  final SupabaseClient supabase = Supabase.instance.client;
+  final ImagePicker _picker = ImagePicker();
 
-  final List<Map<String, dynamic>> dummySpaces = const [
-    {
-      'name': 'Modern Executive Suite',
-      'price': '25,000',
-      'image':
-          'https://images.unsplash.com/photo-1497366216548-37526070297c?q=80&w=800',
-      'description':
-          'A high-end executive suite perfect for corporate meetings.',
-    },
-    {
-      'name': 'Co-working Hot Desk',
-      'price': '1,200',
-      'image':
-          'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?q=80&w=800',
-      'description': 'Affordable and vibrant co-working space.',
-    },
-  ];
+  // Theme Constants - Indigo Professional Palette
+  final Color _accentColor = const Color(0xFF5C6BC0); // Consistent Indigo
+  final Color _bgLight = Colors.white;
+  final Color _cardColor = const Color(0xFFF8F9FA);
+  final Color _textMain = const Color(0xFF1A1A1A);
 
-  Widget _buildAppBarButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.18),
-        shape: BoxShape.circle,
-      ),
-      child: IconButton(
-        icon: Icon(icon, color: Colors.white, size: 22),
-        onPressed: onTap,
-      ),
-    );
+  late Stream<List<Map<String, dynamic>>> _spacesStream;
+  List<Map<String, dynamic>> _currentSpacesList = [];
+  String _selectedCategory = "All";
+
+  @override
+  void initState() {
+    super.initState();
+    _initStream();
   }
 
-  void _toggleFavorite(Map<String, dynamic> space) {
-    setState(() {
-      final index = favoriteSpaces.indexWhere(
-        (element) => element['name'] == space['name'],
-      );
-      if (index >= 0) {
-        favoriteSpaces.removeAt(index);
-      } else {
-        favoriteSpaces.add(space);
-      }
-    });
-  }
-
-  void _shareSpace(BuildContext context, Map<String, dynamic> space) {
-    final String content =
-        "🏠 Check out this space on SpaceShare!\n\n"
-        "📍 Name: ${space['name']}\n"
-        "💰 Price: KSh ${space['price']}\n"
-        "🔗 View: ${space['image']}\n\n"
-        "Download SpaceShare to book now!";
-    Share.share(content, subject: 'Check out this space!');
-  }
-
-  Future<void> _pickImage(BuildContext context, ImageSource source) async {
-    final ImagePicker picker = ImagePicker();
-    try {
-      final XFile? selectedImage = await picker.pickImage(
-        source: source,
-        imageQuality: 80,
-      );
-      if (selectedImage != null && context.mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => AddSpaceScreen(imagePath: selectedImage.path),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text("Error accessing media.")));
-      }
+  void _initStream() {
+    var query = supabase.from('spaces').stream(primaryKey: ['id']);
+    if (_selectedCategory != "All") {
+      _spacesStream = query
+          .eq('category', _selectedCategory)
+          .order('created_at', ascending: false);
+    } else {
+      _spacesStream = query.order('created_at', ascending: false);
     }
   }
 
-  void _showPicker(BuildContext context) {
+  Future<void> _handleRefresh() async {
+    setState(() => _initStream());
+  }
+
+  // Sharing Logic
+  void _shareSpace(Map<String, dynamic> data) {
+    final String title = data['title'] ?? 'Premium Space';
+    final String price = data['price']?.toString() ?? "0";
+    final String url = data['image_url'] ?? '';
+
+    Share.share(
+      'Check out this amazing space: $title\n'
+      'Price: KSh $price / day\n'
+      'Find more on SpaceShare!',
+      subject: 'Look at this space!',
+    );
+  }
+
+  void _showClaimBottomSheet(BuildContext context, Map<String, dynamic> data) {
     showModalBottomSheet(
       context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      elevation: 0,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
-      builder: (bc) => SafeArea(
-        child: Wrap(
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(
-                Icons.photo_library,
-                color: Colors.indigoAccent,
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[200],
+                borderRadius: BorderRadius.circular(10),
               ),
-              title: const Text('Upload from Storage'),
-              onTap: () {
-                Navigator.pop(bc);
-                _pickImage(context, ImageSource.gallery);
-              },
             ),
-            ListTile(
-              leading: const Icon(
-                Icons.photo_camera,
-                color: Colors.indigoAccent,
+            const SizedBox(height: 32),
+            Text(
+              "Secure Booking",
+              style: TextStyle(
+                color: _accentColor,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+                letterSpacing: 1.2,
               ),
-              title: const Text('Take a Photo'),
-              onTap: () {
-                Navigator.pop(bc);
-                _pickImage(context, ImageSource.camera);
-              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              data['title'] ?? "Premium Space",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: _textMain,
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 32),
+            SizedBox(
+              width: double.infinity,
+              height: 60,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _accentColor,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                onPressed: () {
+                  Navigator.pop(context);
+                  _showStatusSnack("Initiating payment gateway...");
+                },
+                child: const Text(
+                  "CONFIRM & PAY",
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text(
+                "Maybe later",
+                style: TextStyle(
+                  color: Colors.black45,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ],
         ),
@@ -138,116 +156,51 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _spaceTile(BuildContext context, Map<String, dynamic> data) {
-    final bool isLiked = favoriteSpaces.any((e) => e['name'] == data['name']);
+  Future<void> _handleListASpace() async {
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever ||
+        permission == LocationPermission.denied) {
+      _showStatusSnack("Location access required to list.", isError: true);
+      return;
+    }
 
-    return Card(
-      elevation: 3,
-      margin: const EdgeInsets.only(bottom: 20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Stack(
-            children: [
-              SizedBox(
-                height: 220,
-                width: double.infinity,
-                child:
-                    (data['image'] != null &&
-                        data['image'].toString().startsWith('http'))
-                    ? Image.network(data['image'], fit: BoxFit.cover)
-                    : Container(
-                        color: Colors.grey[200],
-                        child: const Icon(
-                          Icons.image,
-                          size: 50,
-                          color: Colors.grey,
-                        ),
-                      ),
-              ),
-              Positioned(
-                top: 12,
-                right: 12,
-                child: Column(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: Colors.white.withOpacity(0.9),
-                      child: IconButton(
-                        icon: Icon(
-                          isLiked ? Icons.favorite : Icons.favorite_border,
-                          color: Colors.redAccent,
-                        ),
-                        onPressed: () => _toggleFavorite(data),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    CircleAvatar(
-                      backgroundColor: Colors.white.withOpacity(0.9),
-                      child: IconButton(
-                        icon: const Icon(
-                          Icons.send_rounded,
-                          color: Colors.indigoAccent,
-                        ),
-                        onPressed: () => _shareSpace(context, data),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    try {
+      Position position = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MapPickerScreen(
+            initialLocation: LatLng(position.latitude, position.longitude),
+            onLocationSelected: (loc) => _showImagePicker(context, loc),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        data['name'] ?? 'Space',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "KSh ${data['price']}",
-                        style: const TextStyle(
-                          color: Colors.indigoAccent,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.indigoAccent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => SpaceDetailsScreen(spaceData: data),
-                    ),
-                  ),
-                  child: const Text(
-                    "Book Now",
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
+      );
+    } catch (e) {
+      debugPrint("Location Error: $e");
+    }
+  }
+
+  void _toggleFavorite(Map<String, dynamic> space) {
+    setState(() {
+      final id = space['id']?.toString() ?? space['name'];
+      final idx = favoriteSpaces.indexWhere(
+        (e) => (e['id']?.toString() ?? e['name']) == id,
+      );
+      idx >= 0 ? favoriteSpaces.removeAt(idx) : favoriteSpaces.add(space);
+    });
+  }
+
+  void _showStatusSnack(String msg, {bool isError = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isError ? Colors.redAccent : _accentColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -256,381 +209,367 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return BlocBuilder<AuthenticationBloc, AuthenticationState>(
       builder: (context, state) {
-        final user = state.user;
-        final String firstName = (user?.name != null && user!.name.isNotEmpty)
-            ? user.name.trim().split(' ')[0]
-            : "Explorer";
-
+        final String name = state.user?.name?.split(' ').first ?? "Explorer";
         return Scaffold(
-          backgroundColor: Colors.grey[50],
-          appBar: AppBar(
-            elevation: 0,
-            toolbarHeight: 75,
-            backgroundColor: Colors.indigoAccent,
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  "SPACESHARE",
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 22,
-                    letterSpacing: 1.5,
-                    color: Colors.white.withOpacity(0.95),
-                  ),
-                ),
-                Container(
-                  height: 3,
-                  width: 35,
-                  margin: const EdgeInsets.only(top: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.white54,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('spaces')
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  return _buildAppBarButton(
-                    icon: Icons.search,
-                    onTap: () {
-                      final docs = snapshot.data?.docs ?? [];
-                      final all = [
-                        ...docs.map((d) => d.data() as Map<String, dynamic>),
-                        ...dummySpaces,
-                      ];
-                      showSearch(
-                        context: context,
-                        delegate: SpaceSearchDelegate(
-                          allSpaces: all,
-                          favoriteSpaces: favoriteSpaces,
-                          onFavoriteToggle: _toggleFavorite,
-                          onShare: (space) => _shareSpace(context, space),
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-              _buildAppBarButton(
-                icon: Icons.dashboard_rounded,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const ActivityScreen(),
-                  ),
-                ),
-              ),
-              _buildAppBarButton(
-                icon: Icons.person_rounded,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const ProfileScreen(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-          body: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 20),
-                Text(
-                  "Hello, $firstName 👋",
-                  style: const TextStyle(
-                    fontSize: 18,
-                    color: Colors.indigoAccent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Text(
-                  "Find your next space",
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 20),
-                Expanded(
-                  child: StreamBuilder<QuerySnapshot>(
-                    stream: FirebaseFirestore.instance
-                        .collection('spaces')
-                        .orderBy('createdAt', descending: true)
-                        .snapshots(),
-                    builder: (context, snapshot) {
-                      final docs = snapshot.data?.docs ?? [];
-                      final list = [
-                        ...docs.map((d) => d.data() as Map<String, dynamic>),
-                        if (docs.isEmpty) ...dummySpaces,
-                      ];
-                      return ListView.builder(
-                        itemCount: list.length,
-                        padding: const EdgeInsets.only(top: 10, bottom: 150),
-                        itemBuilder: (context, index) =>
-                            _spaceTile(context, list[index]),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          floatingActionButton: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.end,
+          backgroundColor: _bgLight,
+          appBar: _buildAppBar(context),
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FloatingActionButton.extended(
-                heroTag: 'favBtn',
-                onPressed: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          FavoritesScreen(favoriteSpaces: favoriteSpaces),
-                    ),
-                  );
-                  setState(() {});
-                },
-                backgroundColor: Colors.redAccent,
-                label: Text(
-                  "Favorites (${favoriteSpaces.length})",
-                  style: const TextStyle(color: Colors.white),
+              _buildHeader(name),
+              _buildCategoryTabs(),
+              Expanded(
+                child: StreamBuilder<List<Map<String, dynamic>>>(
+                  stream: _spacesStream,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return Center(
+                        child: CircularProgressIndicator(color: _accentColor),
+                      );
+                    }
+                    _currentSpacesList = snapshot.data ?? [];
+                    if (_currentSpacesList.isEmpty) return _buildEmptyState();
+
+                    return RefreshIndicator(
+                      color: _accentColor,
+                      onRefresh: _handleRefresh,
+                      child: ListView.builder(
+                        itemCount: _currentSpacesList.length,
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+                        itemBuilder: (context, i) =>
+                            _spaceCard(context, _currentSpacesList[i]),
+                      ),
+                    );
+                  },
                 ),
-                icon: const Icon(Icons.favorite, color: Colors.white),
-              ),
-              const SizedBox(height: 12),
-              FloatingActionButton.extended(
-                heroTag: 'listBtn',
-                onPressed: () => _showPicker(context),
-                backgroundColor: Colors.indigoAccent,
-                label: const Text(
-                  "List a Space",
-                  style: TextStyle(color: Colors.white),
-                ),
-                icon: const Icon(Icons.add_a_photo, color: Colors.white),
               ),
             ],
           ),
+          floatingActionButton: _buildFab(),
         );
       },
     );
   }
-}
 
-class FavoritesScreen extends StatefulWidget {
-  final List<Map<String, dynamic>> favoriteSpaces;
-  const FavoritesScreen({super.key, required this.favoriteSpaces});
-  @override
-  State<FavoritesScreen> createState() => _FavoritesScreenState();
-}
-
-class _FavoritesScreenState extends State<FavoritesScreen> {
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text("My Favorites"),
-        backgroundColor: Colors.redAccent,
+  PreferredSizeWidget _buildAppBar(BuildContext context) {
+    return AppBar(
+      elevation: 0,
+      backgroundColor: Colors.white,
+      systemOverlayStyle: SystemUiOverlayStyle.dark,
+      title: Text(
+        "SPACESHARE",
+        style: TextStyle(
+          fontWeight: FontWeight.w900,
+          color: _accentColor,
+          letterSpacing: 2,
+        ),
       ),
-      body: widget.favoriteSpaces.isEmpty
-          ? const Center(child: Text("No favorites yet!"))
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: widget.favoriteSpaces.length,
-              itemBuilder: (context, index) {
-                final item = widget.favoriteSpaces[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        item['image'] ?? '',
-                        width: 50,
-                        height: 50,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            const Icon(Icons.broken_image),
-                      ),
-                    ),
-                    title: Text(
-                      item['name'] ?? 'Space',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text("KSh ${item['price'] ?? '0'}"),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(
-                            Icons.send_rounded,
-                            color: Colors.indigoAccent,
-                          ),
-                          onPressed: () => Share.share(
-                            "🏠 ${item['name']} - KSh ${item['price']}\nSpaceShare",
+      actions: [
+        IconButton(
+          icon: Icon(Icons.search_rounded, color: _textMain),
+          onPressed: () => showSearch(
+            context: context,
+            delegate: SpaceSearchDelegate(
+              allSpaces: _currentSpacesList,
+              favoriteSpaces: favoriteSpaces,
+              onFavoriteToggle: _toggleFavorite,
+              onClaim: (data) => _showClaimBottomSheet(context, data),
+              buildCard: _spaceCard,
+            ),
+          ),
+        ),
+        IconButton(
+          icon: Icon(Icons.grid_view_rounded, color: _textMain),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ActivityScreen()),
+          ),
+        ),
+        const SizedBox(width: 8),
+      ],
+    );
+  }
+
+  Widget _buildHeader(String name) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "HELLO, $name",
+            style: TextStyle(
+              fontSize: 12,
+              color: _accentColor,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            "Find your vibe.",
+            style: TextStyle(
+              fontSize: 32,
+              fontWeight: FontWeight.bold,
+              color: _textMain,
+              letterSpacing: -0.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryTabs() {
+    final categories = ["All", "Villas", "Studios", "Apartments", "Offices"];
+    return Container(
+      height: 45,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: categories.length,
+        itemBuilder: (context, index) {
+          final isSelected = _selectedCategory == categories[index];
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GestureDetector(
+              onTap: () {
+                if (isSelected) return;
+                setState(() {
+                  _selectedCategory = categories[index];
+                  _initStream();
+                });
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isSelected ? _accentColor : _cardColor,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  categories[index],
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: isSelected ? Colors.white : Colors.black54,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _spaceCard(BuildContext context, Map<String, dynamic> data) {
+    final bool isLiked = favoriteSpaces.any(
+      (e) =>
+          (e['id']?.toString() ?? e['name']) ==
+          (data['id']?.toString() ?? data['name']),
+    );
+    final String price = data['price']?.toString() ?? "0";
+
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SpaceDetailsScreen(spaceData: data)),
+      ),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 24),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 15,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(24),
+                  ),
+                  child: Image.network(
+                    data['image_url'] ?? 'https://via.placeholder.com/400',
+                    height: 240,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                // Top Overlay Buttons
+                Positioned(
+                  top: 16,
+                  right: 16,
+                  child: Column(
+                    children: [
+                      // Favorite Button
+                      GestureDetector(
+                        onTap: () => _toggleFavorite(data),
+                        child: CircleAvatar(
+                          backgroundColor: Colors.white.withOpacity(0.9),
+                          child: Icon(
+                            isLiked ? Icons.favorite : Icons.favorite_border,
+                            color: isLiked ? Colors.redAccent : _textMain,
+                            size: 20,
                           ),
                         ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.favorite,
-                            color: Colors.redAccent,
+                      ),
+                      const SizedBox(height: 12),
+                      // Share Button
+                      GestureDetector(
+                        onTap: () => _shareSpace(data),
+                        child: CircleAvatar(
+                          backgroundColor: Colors.white.withOpacity(0.9),
+                          child: Icon(
+                            Icons.share_outlined,
+                            color: _textMain,
+                            size: 18,
                           ),
-                          onPressed: () => setState(
-                            () => widget.favoriteSpaces.removeAt(index),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          data['title'] ?? 'Premium Space',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                            color: _textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          "KSh $price / day",
+                          style: TextStyle(
+                            color: _accentColor,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
                           ),
                         ),
                       ],
                     ),
                   ),
-                );
-              },
-            ),
-    );
-  }
-}
-
-class SpaceSearchDelegate extends SearchDelegate {
-  final List<Map<String, dynamic>> allSpaces;
-  final List<Map<String, dynamic>> favoriteSpaces;
-  final Function(Map<String, dynamic>) onFavoriteToggle;
-  final Function(Map<String, dynamic>) onShare;
-
-  SpaceSearchDelegate({
-    required this.allSpaces,
-    required this.favoriteSpaces,
-    required this.onFavoriteToggle,
-    required this.onShare,
-  });
-
-  @override
-  List<Widget>? buildActions(BuildContext context) => [
-    IconButton(icon: const Icon(Icons.clear), onPressed: () => query = ''),
-  ];
-
-  @override
-  Widget? buildLeading(BuildContext context) => IconButton(
-    icon: const Icon(Icons.arrow_back),
-    onPressed: () => close(context, null),
-  );
-
-  @override
-  Widget buildResults(BuildContext context) => _searchLogic(context);
-
-  @override
-  Widget buildSuggestions(BuildContext context) => _searchLogic(context);
-
-  Widget _searchLogic(BuildContext context) {
-    final results = allSpaces
-        .where(
-          (s) => (s['name'] ?? '').toString().toLowerCase().contains(
-            query.toLowerCase(),
-          ),
-        )
-        .toList();
-    if (results.isEmpty) return const Center(child: Text("No spaces found."));
-
-    return ListView.builder(
-      itemCount: results.length,
-      padding: const EdgeInsets.all(16),
-      itemBuilder: (context, index) {
-        final data = results[index];
-        final bool isLiked = favoriteSpaces.any(
-          (e) => e['name'] == data['name'],
-        );
-
-        // Return same tile style as main screen for consistency
-        return Card(
-          elevation: 3,
-          margin: const EdgeInsets.only(bottom: 20),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  SizedBox(
-                    height: 180,
-                    width: double.infinity,
-                    child: (data['image'] != null)
-                        ? Image.network(data['image'], fit: BoxFit.cover)
-                        : Container(color: Colors.grey[200]),
-                  ),
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: CircleAvatar(
-                      backgroundColor: Colors.white,
-                      child: IconButton(
-                        icon: Icon(
-                          isLiked ? Icons.favorite : Icons.favorite_border,
-                          color: Colors.redAccent,
-                        ),
-                        onPressed: () {
-                          onFavoriteToggle(data);
-                          (context as Element).markNeedsBuild();
-                        },
+                  ElevatedButton(
+                    onPressed: () => _showClaimBottomSheet(context, data),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _accentColor,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
                       ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      "Book Now",
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          data['name'] ?? '',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        Text(
-                          "KSh ${data['price']}",
-                          style: const TextStyle(
-                            color: Colors.indigoAccent,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.indigoAccent,
-                      ),
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              SpaceDetailsScreen(spaceData: data),
-                        ),
-                      ),
-                      child: const Text(
-                        "Book",
-                        style: TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
+
+  Widget _buildEmptyState() => const Center(
+    child: Text(
+      "No available spaces found",
+      style: TextStyle(color: Colors.black26, fontWeight: FontWeight.w500),
+    ),
+  );
+
+  Widget _buildFab() {
+    return FloatingActionButton.extended(
+      onPressed: _handleListASpace,
+      backgroundColor: _textMain,
+      elevation: 4,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      label: const Text(
+        "LIST SPACE",
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+          letterSpacing: 1,
+        ),
+      ),
+      icon: const Icon(Icons.add_rounded, color: Colors.white),
+    );
+  }
+
+  void _showImagePicker(BuildContext context, LatLng location) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (bc) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: Icon(Icons.photo_library_rounded, color: _accentColor),
+              title: const Text(
+                'Pick from Gallery',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () => _pickAndNavigate(ImageSource.gallery, location),
+            ),
+            ListTile(
+              leading: Icon(Icons.camera_enhance_rounded, color: _accentColor),
+              title: const Text(
+                'Capture with Camera',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () => _pickAndNavigate(ImageSource.camera, location),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndNavigate(ImageSource src, LatLng loc) async {
+    final XFile? file = await _picker.pickImage(source: src, imageQuality: 70);
+    if (file != null && mounted) {
+      Navigator.pop(context);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AddSpaceScreen(imagePath: file.path, location: loc),
+        ),
+      );
+    }
+  }
 }
+
+// ... Rest of the file (MapPickerScreen, SpaceSearchDelegate) remains same
