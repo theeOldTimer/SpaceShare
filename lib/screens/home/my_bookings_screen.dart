@@ -5,12 +5,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class MyBookingsScreen extends StatelessWidget {
   const MyBookingsScreen({super.key});
 
-  // UI Constants
-  static const Color _bgDark = Colors.black;
-  static const Color _accent = Colors.indigoAccent;
-  static const Color _cardBg = Color(
-    0xFF121212,
-  ); // Slightly lighter than pure black
+  // UI Constants - Adjusted to High-Contrast Blue Theme
+  static const Color _primaryBlue = Color(0xFF1E88E5);
+  static const Color _bgLight = Color(0xFFF8F9FA);
+  static const Color _cardBg = Colors.white;
+  static const Color _textPrimary = Color(0xFF1A1A1A);
+  static const Color _textSecondary = Color(0xFF636E72);
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +18,7 @@ class MyBookingsScreen extends StatelessWidget {
     final userId = supabase.auth.currentUser?.id;
 
     return Scaffold(
-      backgroundColor: _bgDark,
+      backgroundColor: _bgLight,
       appBar: AppBar(
         title: const Text(
           "MY BOOKINGS",
@@ -26,11 +26,12 @@ class MyBookingsScreen extends StatelessWidget {
             fontWeight: FontWeight.w900,
             letterSpacing: 2,
             fontSize: 16,
+            color: Colors.white,
           ),
         ),
         centerTitle: true,
-        elevation: 0,
-        backgroundColor: _bgDark,
+        elevation: 2,
+        backgroundColor: _primaryBlue,
         foregroundColor: Colors.white,
       ),
       body: userId == null
@@ -47,7 +48,7 @@ class MyBookingsScreen extends StatelessWidget {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(
-                        child: CircularProgressIndicator(color: _accent),
+                        child: CircularProgressIndicator(color: _primaryBlue),
                       );
                     }
 
@@ -59,7 +60,7 @@ class MyBookingsScreen extends StatelessWidget {
                     if (bookings.isEmpty) return _buildEmptyState();
 
                     return ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
                       itemCount: bookings.length,
                       physics: const BouncingScrollPhysics(),
                       itemBuilder: (context, index) =>
@@ -81,8 +82,7 @@ class MyBookingsScreen extends StatelessWidget {
         width: 300,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: _accent.withOpacity(0.08),
-          border: Border.all(color: _accent.withOpacity(0.05), width: 1),
+          color: _primaryBlue.withOpacity(0.05),
         ),
       ),
     );
@@ -93,19 +93,19 @@ class MyBookingsScreen extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: const [
-          Icon(Icons.lock_person_outlined, color: Colors.white12, size: 80),
+          Icon(Icons.lock_person_outlined, color: Colors.grey, size: 80),
           SizedBox(height: 16),
           Text(
             "Access Restricted",
             style: TextStyle(
-              color: Colors.white,
+              color: _textPrimary,
               fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
           ),
           Text(
             "Please log in to manage your spaces",
-            style: TextStyle(color: Colors.white38, fontSize: 14),
+            style: TextStyle(color: _textSecondary, fontSize: 14),
           ),
         ],
       ),
@@ -118,7 +118,7 @@ class MyBookingsScreen extends StatelessWidget {
         "Unable to sync bookings.\nCheck your connection.",
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: Colors.redAccent.withOpacity(0.6),
+          color: Colors.redAccent.withOpacity(0.8),
           fontSize: 14,
         ),
       ),
@@ -133,13 +133,13 @@ class MyBookingsScreen extends StatelessWidget {
           Icon(
             Icons.event_busy_outlined,
             size: 80,
-            color: _accent.withOpacity(0.2),
+            color: _primaryBlue.withOpacity(0.2),
           ),
           const SizedBox(height: 20),
           const Text(
             "No active bookings",
             style: TextStyle(
-              color: Colors.white,
+              color: _textPrimary,
               fontSize: 22,
               fontWeight: FontWeight.bold,
             ),
@@ -147,7 +147,7 @@ class MyBookingsScreen extends StatelessWidget {
           const SizedBox(height: 8),
           const Text(
             "Your upcoming experiences will live here",
-            style: TextStyle(color: Colors.white30, fontSize: 14),
+            style: TextStyle(color: _textSecondary, fontSize: 14),
           ),
         ],
       ),
@@ -168,7 +168,14 @@ class MyBookingsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: _cardBg,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white.withOpacity(0.05)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+        border: Border.all(color: Colors.grey.withOpacity(0.1)),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
@@ -189,7 +196,7 @@ class MyBookingsScreen extends StatelessWidget {
                               booking['space_name'] ?? "Private Sanctuary",
                               style: const TextStyle(
                                 fontSize: 18,
-                                color: Colors.white,
+                                color: _textPrimary,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: -0.5,
                               ),
@@ -214,7 +221,7 @@ class MyBookingsScreen extends StatelessWidget {
                       ),
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Divider(color: Colors.white10, height: 1),
+                        child: Divider(color: Color(0xFFEEEEEE), height: 1),
                       ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -222,14 +229,14 @@ class MyBookingsScreen extends StatelessWidget {
                           const Text(
                             "Investment",
                             style: TextStyle(
-                              color: Colors.white24,
+                              color: _textSecondary,
                               fontSize: 12,
                             ),
                           ),
                           Text(
                             "KSh ${booking['total_price']}",
                             style: const TextStyle(
-                              color: _accent,
+                              color: _primaryBlue,
                               fontSize: 18,
                               fontWeight: FontWeight.w900,
                             ),
@@ -250,13 +257,13 @@ class MyBookingsScreen extends StatelessWidget {
   Color _getStatusColor(String status) {
     switch (status) {
       case 'completed':
-        return Colors.greenAccent;
+        return Colors.green;
       case 'confirmed':
-        return Colors.blueAccent;
+        return _primaryBlue;
       case 'pending':
-        return Colors.orangeAccent;
+        return Colors.orange;
       default:
-        return Colors.redAccent;
+        return Colors.red;
     }
   }
 
@@ -282,12 +289,12 @@ class MyBookingsScreen extends StatelessWidget {
   Widget _buildInfoChip(IconData icon, String label) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: _accent.withOpacity(0.7)),
+        Icon(icon, size: 14, color: _primaryBlue.withOpacity(0.7)),
         const SizedBox(width: 6),
         Text(
           label,
           style: const TextStyle(
-            color: Colors.white70,
+            color: _textSecondary,
             fontSize: 13,
             fontWeight: FontWeight.w500,
           ),

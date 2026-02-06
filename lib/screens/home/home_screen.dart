@@ -3,9 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:share_plus/share_plus.dart'; // Added for sharing functionality
+import 'package:share_plus/share_plus.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 // Internal Project Imports
 import '../../blocs/authentication_bloc/authentication_bloc.dart';
@@ -26,10 +25,9 @@ class _HomeScreenState extends State<HomeScreen> {
   final SupabaseClient supabase = Supabase.instance.client;
   final ImagePicker _picker = ImagePicker();
 
-  // Theme Constants - Indigo Professional Palette
-  final Color _accentColor = const Color(0xFF5C6BC0); // Consistent Indigo
-  final Color _bgLight = Colors.white;
-  final Color _cardColor = const Color(0xFFF8F9FA);
+  // Theme Constants
+  final Color _primaryIndigo = Colors.indigo;
+  final Color _bgLight = const Color(0xFFF8F9FA);
   final Color _textMain = const Color(0xFF1A1A1A);
 
   late Stream<List<Map<String, dynamic>>> _spacesStream;
@@ -43,246 +41,157 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _initStream() {
-    var query = supabase.from('spaces').stream(primaryKey: ['id']);
-    if (_selectedCategory != "All") {
-      _spacesStream = query
-          .eq('category', _selectedCategory)
-          .order('created_at', ascending: false);
-    } else {
-      _spacesStream = query.order('created_at', ascending: false);
-    }
+    setState(() {
+      if (_selectedCategory != "All") {
+        _spacesStream = supabase
+            .from('spaces')
+            .stream(primaryKey: ['id'])
+            .eq('category', _selectedCategory)
+            .order('created_at', ascending: false);
+      } else {
+        _spacesStream = supabase
+            .from('spaces')
+            .stream(primaryKey: ['id'])
+            .order('created_at', ascending: false);
+      }
+    });
   }
 
   Future<void> _handleRefresh() async {
-    setState(() => _initStream());
+    _initStream();
   }
 
-  // Sharing Logic
   void _shareSpace(Map<String, dynamic> data) {
     final String title = data['title'] ?? 'Premium Space';
     final String price = data['price']?.toString() ?? "0";
-    final String url = data['image_url'] ?? '';
 
     Share.share(
-      'Check out this amazing space: $title\n'
-      'Price: KSh $price / day\n'
-      'Find more on SpaceShare!',
+      'Check out this amazing space: $title\nPrice: KSh $price / day\nFind more on SpaceShare!',
       subject: 'Look at this space!',
     );
   }
 
-  void _showClaimBottomSheet(BuildContext context, Map<String, dynamic> data) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-      ),
-      builder: (context) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey[200],
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              "Secure Booking",
-              style: TextStyle(
-                color: _accentColor,
-                fontWeight: FontWeight.w800,
-                fontSize: 12,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              data['title'] ?? "Premium Space",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _textMain,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              height: 60,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _accentColor,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.pop(context);
-                  _showStatusSnack("Initiating payment gateway...");
-                },
-                child: const Text(
-                  "CONFIRM & PAY",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text(
-                "Maybe later",
-                style: TextStyle(
-                  color: Colors.black45,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _handleListASpace() async {
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.deniedForever ||
-        permission == LocationPermission.denied) {
-      _showStatusSnack("Location access required to list.", isError: true);
-      return;
-    }
-
-    try {
-      Position position = await Geolocator.getCurrentPosition();
-      if (!mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => MapPickerScreen(
-            initialLocation: LatLng(position.latitude, position.longitude),
-            onLocationSelected: (loc) => _showImagePicker(context, loc),
-          ),
-        ),
-      );
-    } catch (e) {
-      debugPrint("Location Error: $e");
-    }
+  void _handleListASpace() {
+    _showImagePicker(context);
   }
 
   void _toggleFavorite(Map<String, dynamic> space) {
     setState(() {
-      final id = space['id']?.toString() ?? space['name'];
+      final id = space['id']?.toString() ?? space['title'] ?? 'unknown';
       final idx = favoriteSpaces.indexWhere(
-        (e) => (e['id']?.toString() ?? e['name']) == id,
+        (e) => (e['id']?.toString() ?? e['title']) == id,
       );
       idx >= 0 ? favoriteSpaces.removeAt(idx) : favoriteSpaces.add(space);
     });
   }
 
-  void _showStatusSnack(String msg, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: isError ? Colors.redAccent : _accentColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<AuthenticationBloc, AuthenticationState>(
-      builder: (context, state) {
-        final String name = state.user?.name?.split(' ').first ?? "Explorer";
-        return Scaffold(
-          backgroundColor: _bgLight,
-          appBar: _buildAppBar(context),
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(name),
-              _buildCategoryTabs(),
-              Expanded(
-                child: StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _spacesStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return Center(
-                        child: CircularProgressIndicator(color: _accentColor),
-                      );
-                    }
-                    _currentSpacesList = snapshot.data ?? [];
-                    if (_currentSpacesList.isEmpty) return _buildEmptyState();
+    return Theme(
+      data: Theme.of(context).copyWith(
+        primaryColor: Colors.indigo,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.indigo,
+          primary: Colors.indigo,
+        ),
+      ),
+      child: BlocBuilder<AuthenticationBloc, AuthenticationState>(
+        builder: (context, state) {
+          final String name = state.user?.name?.split(' ').first ?? "Explorer";
+          return Scaffold(
+            backgroundColor: _bgLight,
+            appBar: _buildAppBar(context),
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(name),
+                _buildCategoryTabs(),
+                Expanded(
+                  child: StreamBuilder<List<Map<String, dynamic>>>(
+                    stream: _spacesStream,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Text(
+                            "Error loading spaces: ${snapshot.error}",
+                          ),
+                        );
+                      }
 
-                    return RefreshIndicator(
-                      color: _accentColor,
-                      onRefresh: _handleRefresh,
-                      child: ListView.builder(
-                        itemCount: _currentSpacesList.length,
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
-                        itemBuilder: (context, i) =>
-                            _spaceCard(context, _currentSpacesList[i]),
-                      ),
-                    );
-                  },
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return Center(
+                          child: CircularProgressIndicator(
+                            color: _primaryIndigo,
+                          ),
+                        );
+                      }
+
+                      _currentSpacesList = snapshot.data ?? [];
+                      if (_currentSpacesList.isEmpty) return _buildEmptyState();
+
+                      return RefreshIndicator(
+                        color: _primaryIndigo,
+                        onRefresh: _handleRefresh,
+                        child: ListView.builder(
+                          itemCount: _currentSpacesList.length,
+                          padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+                          itemBuilder: (context, i) =>
+                              _spaceCard(context, _currentSpacesList[i]),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
-          floatingActionButton: _buildFab(),
-        );
-      },
+              ],
+            ),
+            floatingActionButton: _buildFab(),
+          );
+        },
+      ),
     );
   }
 
   PreferredSizeWidget _buildAppBar(BuildContext context) {
     return AppBar(
       elevation: 0,
-      backgroundColor: Colors.white,
-      systemOverlayStyle: SystemUiOverlayStyle.dark,
-      title: Text(
+      backgroundColor: _primaryIndigo,
+      centerTitle: true,
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      iconTheme: const IconThemeData(color: Colors.white),
+      title: const Text(
         "SPACESHARE",
         style: TextStyle(
           fontWeight: FontWeight.w900,
-          color: _accentColor,
-          letterSpacing: 2,
+          color: Colors.white,
+          letterSpacing: 4,
+          fontSize: 18,
         ),
       ),
       actions: [
         IconButton(
-          icon: Icon(Icons.search_rounded, color: _textMain),
+          icon: const Icon(Icons.search_rounded),
           onPressed: () => showSearch(
             context: context,
             delegate: SpaceSearchDelegate(
               allSpaces: _currentSpacesList,
               favoriteSpaces: favoriteSpaces,
               onFavoriteToggle: _toggleFavorite,
-              onClaim: (data) => _showClaimBottomSheet(context, data),
               buildCard: _spaceCard,
             ),
           ),
         ),
         IconButton(
-          icon: Icon(Icons.grid_view_rounded, color: _textMain),
+          icon: const Icon(Icons.grid_view_rounded),
           onPressed: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const ActivityScreen()),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.account_circle_outlined),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ProfileScreen()),
           ),
         ),
         const SizedBox(width: 8),
@@ -292,15 +201,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildHeader(String name) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            "HELLO, $name",
+            "HELLO, ${name.toUpperCase()}",
             style: TextStyle(
               fontSize: 12,
-              color: _accentColor,
+              color: _primaryIndigo,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.2,
             ),
@@ -346,8 +255,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: isSelected ? _accentColor : _cardColor,
+                  color: isSelected ? _primaryIndigo : Colors.white,
                   borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isSelected ? _primaryIndigo : Colors.black12,
+                  ),
                 ),
                 child: Text(
                   categories[index],
@@ -366,118 +278,149 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _spaceCard(BuildContext context, Map<String, dynamic> data) {
+    final String? singleUrl = data['image_url']?.toString();
+    final dynamic multiUrl = data['image_urls'];
+    String displayImageUrl = 'https://via.placeholder.com/400';
+
+    if (singleUrl != null && singleUrl.isNotEmpty) {
+      displayImageUrl = singleUrl;
+    } else if (multiUrl != null && multiUrl is List && multiUrl.isNotEmpty) {
+      displayImageUrl = multiUrl.first.toString();
+    }
+
     final bool isLiked = favoriteSpaces.any(
       (e) =>
-          (e['id']?.toString() ?? e['name']) ==
-          (data['id']?.toString() ?? data['name']),
+          (e['id']?.toString() ?? e['title']) ==
+          (data['id']?.toString() ?? data['title']),
     );
-    final String price = data['price']?.toString() ?? "0";
 
-    return GestureDetector(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => SpaceDetailsScreen(spaceData: data)),
+    final String price = data['price']?.toString() ?? "0";
+    final String title = data['title'] ?? 'Premium Space';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 15,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 24),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 15,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                ClipRRect(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            children: [
+              Hero(
+                tag: 'space_img_${data['id']}',
+                child: ClipRRect(
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(24),
                   ),
-                  child: Image.network(
-                    data['image_url'] ?? 'https://via.placeholder.com/400',
+                  child: CachedNetworkImage(
+                    imageUrl: displayImageUrl,
                     height: 240,
                     width: double.infinity,
                     fit: BoxFit.cover,
+                    memCacheWidth: 800, // Optimize memory for itel devices
+                    placeholder: (context, url) => Container(
+                      height: 240,
+                      color: Colors.grey[100],
+                      child: const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                    errorWidget: (context, url, error) => Container(
+                      height: 240,
+                      color: Colors.grey[200],
+                      child: const Icon(Icons.broken_image, color: Colors.grey),
+                    ),
                   ),
                 ),
-                // Top Overlay Buttons
-                Positioned(
-                  top: 16,
-                  right: 16,
-                  child: Column(
-                    children: [
-                      // Favorite Button
-                      GestureDetector(
-                        onTap: () => _toggleFavorite(data),
-                        child: CircleAvatar(
-                          backgroundColor: Colors.white.withOpacity(0.9),
-                          child: Icon(
-                            isLiked ? Icons.favorite : Icons.favorite_border,
-                            color: isLiked ? Colors.redAccent : _textMain,
-                            size: 20,
-                          ),
+              ),
+              Positioned(
+                top: 16,
+                right: 16,
+                child: Column(
+                  children: [
+                    GestureDetector(
+                      onTap: () => _toggleFavorite(data),
+                      child: CircleAvatar(
+                        backgroundColor: Colors.white.withOpacity(0.9),
+                        child: Icon(
+                          isLiked ? Icons.favorite : Icons.favorite_border,
+                          color: isLiked ? Colors.redAccent : _textMain,
+                          size: 20,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      // Share Button
-                      GestureDetector(
-                        onTap: () => _shareSpace(data),
-                        child: CircleAvatar(
-                          backgroundColor: Colors.white.withOpacity(0.9),
-                          child: Icon(
-                            Icons.share_outlined,
-                            color: _textMain,
-                            size: 18,
-                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: () => _shareSpace(data),
+                      child: CircleAvatar(
+                        backgroundColor: Colors.white.withOpacity(0.9),
+                        child: Icon(
+                          Icons.share_outlined,
+                          color: _textMain,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                          color: _textMain,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        "KSh $price / day",
+                        style: TextStyle(
+                          color: _primaryIndigo,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          data['title'] ?? 'Premium Space',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                            color: _textMain,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          "KSh $price / day",
-                          style: TextStyle(
-                            color: _accentColor,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
+                const SizedBox(width: 12),
+                Flexible(
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SpaceDetailsScreen(spaceData: data),
+                      ),
                     ),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => _showClaimBottomSheet(context, data),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: _accentColor,
+                      backgroundColor: _primaryIndigo,
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
+                        horizontal: 16,
                         vertical: 12,
                       ),
                       shape: RoundedRectangleBorder(
@@ -489,44 +432,50 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildEmptyState() => const Center(
-    child: Text(
-      "No available spaces found",
-      style: TextStyle(color: Colors.black26, fontWeight: FontWeight.w500),
+    child: Padding(
+      padding: EdgeInsets.only(top: 100),
+      child: Column(
+        children: [
+          Icon(Icons.search_off_rounded, size: 64, color: Colors.black12),
+          SizedBox(height: 16),
+          Text(
+            "No available spaces found",
+            style: TextStyle(
+              color: Colors.black26,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 
   Widget _buildFab() {
     return FloatingActionButton.extended(
       onPressed: _handleListASpace,
-      backgroundColor: _textMain,
+      backgroundColor: _primaryIndigo,
       elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       label: const Text(
         "LIST SPACE",
-        style: TextStyle(
-          fontWeight: FontWeight.w800,
-          color: Colors.white,
-          letterSpacing: 1,
-        ),
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
       ),
       icon: const Icon(Icons.add_rounded, color: Colors.white),
     );
   }
 
-  void _showImagePicker(BuildContext context, LatLng location) {
+  void _showImagePicker(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -534,42 +483,101 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             ListTile(
-              leading: Icon(Icons.photo_library_rounded, color: _accentColor),
-              title: const Text(
-                'Pick from Gallery',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              onTap: () => _pickAndNavigate(ImageSource.gallery, location),
+              leading: Icon(Icons.photo_library, color: _primaryIndigo),
+              title: const Text('Pick from Gallery'),
+              onTap: () => _pickAndNavigate(ImageSource.gallery),
             ),
             ListTile(
-              leading: Icon(Icons.camera_enhance_rounded, color: _accentColor),
-              title: const Text(
-                'Capture with Camera',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              onTap: () => _pickAndNavigate(ImageSource.camera, location),
+              leading: Icon(Icons.camera_alt, color: _primaryIndigo),
+              title: const Text('Take a Photo'),
+              onTap: () => _pickAndNavigate(ImageSource.camera),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _pickAndNavigate(ImageSource src, LatLng loc) async {
+  Future<void> _pickAndNavigate(ImageSource src) async {
     final XFile? file = await _picker.pickImage(source: src, imageQuality: 70);
     if (file != null && mounted) {
       Navigator.pop(context);
       Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => AddSpaceScreen(imagePath: file.path, location: loc),
-        ),
+        MaterialPageRoute(builder: (_) => AddSpaceScreen(imagePath: file.path)),
       );
     }
   }
 }
 
-// ... Rest of the file (MapPickerScreen, SpaceSearchDelegate) remains same
+class SpaceSearchDelegate extends SearchDelegate {
+  final List<Map<String, dynamic>> allSpaces;
+  final List<Map<String, dynamic>> favoriteSpaces;
+  final Function(Map<String, dynamic>) onFavoriteToggle;
+  final Widget Function(BuildContext, Map<String, dynamic>) buildCard;
+
+  SpaceSearchDelegate({
+    required this.allSpaces,
+    required this.favoriteSpaces,
+    required this.onFavoriteToggle,
+    required this.buildCard,
+  });
+
+  @override
+  ThemeData appBarTheme(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return theme.copyWith(
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.indigo,
+        iconTheme: IconThemeData(color: Colors.white),
+      ),
+      textTheme: const TextTheme(
+        titleLarge: TextStyle(color: Colors.white, fontSize: 18),
+      ),
+      inputDecorationTheme: const InputDecorationTheme(
+        hintStyle: TextStyle(color: Colors.white70),
+        border: InputBorder.none,
+      ),
+    );
+  }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    IconButton(icon: const Icon(Icons.close), onPressed: () => query = ''),
+  ];
+
+  @override
+  Widget? buildLeading(BuildContext context) => IconButton(
+    icon: const Icon(Icons.arrow_back),
+    onPressed: () => close(context, null),
+  );
+
+  @override
+  Widget buildResults(BuildContext context) => _results(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => _results(context);
+
+  Widget _results(BuildContext context) {
+    final results = allSpaces
+        .where(
+          (s) => (s['title'] ?? '').toString().toLowerCase().contains(
+            query.toLowerCase(),
+          ),
+        )
+        .toList();
+
+    if (results.isEmpty) {
+      return const Center(child: Text("No spaces match your search."));
+    }
+
+    return ListView.builder(
+      itemCount: results.length,
+      padding: const EdgeInsets.all(20),
+      itemBuilder: (context, index) => buildCard(context, results[index]),
+    );
+  }
+}

@@ -12,17 +12,16 @@ class MpesaService {
       "bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919";
   static const String _businessShortCode = "174379";
 
-  // --- SUPABASE CALLBACK URL ---
+  // --- CALLBACK URL ---
   static const String _callbackUrl =
       "https://ytqnpjjhzawzateuubzl.supabase.co/functions/v1/mpesa-callback";
 
-  /// Generates the OAuth Access Token from Daraja
+  /// 1. Get Access Token
   static Future<String?> getAccessToken() async {
     try {
       String creds = base64Encode(
         utf8.encode("$_consumerKey:$_consumerSecret"),
       );
-
       var res = await http.get(
         Uri.parse(
           "https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
@@ -33,40 +32,47 @@ class MpesaService {
       if (res.statusCode == 200) {
         return jsonDecode(res.body)["access_token"];
       } else {
-        print("Mpesa Auth Error: ${res.body}");
+        print("❌ MPESA AUTH ERROR: ${res.body}");
         return null;
       }
     } catch (e) {
-      print("Mpesa Auth Exception: $e");
+      print("❌ MPESA AUTH EXCEPTION: $e");
       return null;
     }
   }
 
-  /// Triggers the STK Push and returns the CheckoutRequestID
+  /// 2. Trigger STK Push
   static Future<String?> triggerStkPush({
     required String phone,
-    required int amount,
+    required dynamic amount, // Changed to dynamic to safely handle inputs
   }) async {
-    // 1. Formatting phone number to 254XXXXXXXXX
+    // --- FIX 1: STRICT PHONE FORMATTING ---
     String formattedPhone = phone.replaceAll(RegExp(r'\D'), '');
     if (formattedPhone.startsWith("0")) {
       formattedPhone = "254${formattedPhone.substring(1)}";
-    } else if (formattedPhone.startsWith("+")) {
-      formattedPhone = formattedPhone.substring(1);
+    } else if (formattedPhone.startsWith("7") ||
+        formattedPhone.startsWith("1")) {
+      formattedPhone = "254$formattedPhone";
     }
 
-    // 2. Get the Access Token
-    String? token = await getAccessToken();
-    if (token == null) return null;
+    // --- FIX 2: STRICT INTEGER AMOUNT ---
+    // Safaricom fails if it sees 3000.0. We force it to be 3000.
+    int finalAmount = double.parse(amount.toString()).round();
 
-    // 3. Generate Password and Timestamp
+    print("🚀 Attempting STK Push: $formattedPhone, Amount: $finalAmount");
+
+    String? token = await getAccessToken();
+    if (token == null) {
+      print("❌ Failed to get M-Pesa Token");
+      return null;
+    }
+
     String timestamp = DateFormat("yyyyMMddHHmmss").format(DateTime.now());
     String password = base64Encode(
       utf8.encode("$_businessShortCode$_passkey$timestamp"),
     );
 
     try {
-      // 4. Send POST request to STK Push endpoint
       var res = await http.post(
         Uri.parse(
           "https://sandbox.safaricom.co.ke/mpesa/stkpush/v1/processrequest",
@@ -79,34 +85,33 @@ class MpesaService {
           "BusinessShortCode": _businessShortCode,
           "Password": password,
           "Timestamp": timestamp,
-          "TransactionType": "CustomerPayBillOnline",
-          "Amount": amount,
+          "TransactionType":
+              "CustomerPayBillOnline", // Ensure this is correct for your shortcode
+          "Amount": finalAmount, // Pure integer
           "PartyA": formattedPhone,
           "PartyB": _businessShortCode,
           "PhoneNumber": formattedPhone,
           "CallBackURL": _callbackUrl,
           "AccountReference": "SpaceShare",
-          "TransactionDesc": "Space Booking Payment",
+          "TransactionDesc": "Payment for booking",
         }),
       );
 
       if (res.statusCode == 200) {
         var data = jsonDecode(res.body);
-
-        // ResponseCode "0" means the request was accepted by Safaricom
         if (data["ResponseCode"] == "0") {
-          print("STK Push Success: ${data["CheckoutRequestID"]}");
+          print("✅ STK Push Success: ${data["CheckoutRequestID"]}");
           return data["CheckoutRequestID"];
         } else {
-          print("STK Push Denied: ${data["ResponseDescription"]}");
+          print("❌ STK Denied by Safaricom: ${data["ResponseDescription"]}");
           return null;
         }
       } else {
-        print("STK Push Error HTTP ${res.statusCode}: ${res.body}");
+        print("❌ STK Server Error ${res.statusCode}: ${res.body}");
         return null;
       }
     } catch (e) {
-      print("STK Push Exception: $e");
+      print("❌ STK Exception: $e");
       return null;
     }
   }

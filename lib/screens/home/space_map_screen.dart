@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'space_details_screen.dart'; // Ensure this import matches your file structure
+import 'space_details_screen.dart';
 
 class SpaceMapScreen extends StatefulWidget {
   final List<Map<String, dynamic>> spaces;
@@ -21,11 +21,11 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
   final PageController _pageController = PageController(viewportFraction: 0.85);
   int _currentPage = 0;
 
-  // Professional Indigo Palette
-  final Color primaryIndigo = const Color(0xFF5C6BC0);
-  final Color accentIndigo = const Color(0xFF3949AB);
+  // Modern Palette
+  final Color primaryNavy = const Color(0xFF1A237E);
+  final Color darkText = const Color(0xFF263238);
 
-  // Filtered list to ensure valid coordinates
+  // Filters spaces with valid coordinates
   List<Map<String, dynamic>> get _validSpaces =>
       widget.spaces.where((s) => s['lat'] != null && s['lng'] != null).toList();
 
@@ -33,10 +33,8 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
     _mapController = controller;
   }
 
-  // Move camera when a card is swiped
   void _moveCamera(int index) {
     if (_validSpaces.isEmpty) return;
-
     var space = _validSpaces[index];
     _mapController.animateCamera(
       CameraUpdate.newLatLng(
@@ -55,10 +53,16 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
       appBar: AppBar(
         title: const Text(
           "Explore Nearby",
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: -0.5),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.8,
+            color: Color(0xFF263238),
+          ),
         ),
         centerTitle: true,
-        backgroundColor: Colors.white.withOpacity(0.9),
+        backgroundColor: Colors.white.withValues(
+          alpha: 0.9,
+        ), // FIXED: withValues
         surfaceTintColor: Colors.transparent,
         foregroundColor: Colors.black87,
         elevation: 0,
@@ -68,7 +72,6 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
       ),
       body: Stack(
         children: [
-          // 1. THE MAP
           GoogleMap(
             onMapCreated: _onMapCreated,
             initialCameraPosition: CameraPosition(
@@ -78,7 +81,6 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
             myLocationEnabled: true,
             myLocationButtonEnabled: false,
             zoomControlsEnabled: false,
-            mapType: MapType.normal,
             markers: _validSpaces.map((s) {
               return Marker(
                 markerId: MarkerId(
@@ -96,52 +98,53 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
                     curve: Curves.easeInOut,
                   );
                 },
-                // Use the Indigo theme for info window logic if needed
                 infoWindow: InfoWindow(
-                  title: s['name'] ?? s['title'] ?? 'Space',
-                  snippet: "KSh ${s['price']} / day",
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => SpaceDetailsScreen(spaceData: s),
-                    ),
-                  ),
+                  title: s['name'] ?? 'Space',
+                  snippet: "KSh ${s['price'] ?? '0'} / day",
                 ),
               );
             }).toSet(),
           ),
 
-          // 2. BOTTOM PREVIEW CAROUSEL
+          // Bottom Preview Carousel
           Positioned(
             bottom: 30,
             left: 0,
             right: 0,
             child: SizedBox(
-              height: 130, // Increased height slightly for better spacing
+              height: 140,
               child: PageView.builder(
                 controller: _pageController,
                 itemCount: _validSpaces.length,
                 onPageChanged: (int index) {
-                  setState(() => _currentPage = index);
+                  setState(
+                    () => _currentPage = index,
+                  ); // FIXED: _currentPage now used
                   _moveCamera(index);
                 },
                 itemBuilder: (context, index) {
                   final space = _validSpaces[index];
-                  return _buildSpaceCard(space);
+                  // Added subtle scaling effect using _currentPage
+                  double scale = _currentPage == index ? 1.0 : 0.9;
+                  return Transform.scale(
+                    scale: scale,
+                    child: _buildSpaceCard(space),
+                  );
                 },
               ),
             ),
           ),
 
-          // Floating Action Button for Current Location
+          // My Location Button
           Positioned(
             right: 20,
-            bottom: 170,
+            bottom: 180,
             child: FloatingActionButton(
               mini: true,
               backgroundColor: Colors.white,
-              foregroundColor: accentIndigo,
+              foregroundColor: primaryNavy,
               elevation: 4,
+              // FIXED: Correct shadow handling for modern Flutter
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -167,13 +170,13 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
         ),
       ),
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
+              color: Colors.black.withValues(alpha: 0.1), // FIXED: withValues
               blurRadius: 15,
               offset: const Offset(0, 5),
             ),
@@ -181,54 +184,49 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
         ),
         child: Row(
           children: [
-            // Space Image
             ClipRRect(
               borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(20),
+                left: Radius.circular(24),
               ),
               child: Image.network(
                 space['image'] ?? '',
                 width: 110,
-                height: 130,
+                height: double.infinity,
                 fit: BoxFit.cover,
                 errorBuilder: (context, _, __) => Container(
                   width: 110,
-                  color: Colors.grey[100],
-                  child: Icon(
-                    Icons.image_not_supported_outlined,
-                    color: Colors.grey[400],
-                  ),
+                  color: Colors.grey[200],
+                  child: const Icon(Icons.image_not_supported_outlined),
                 ),
               ),
             ),
-            // Space Details
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(15.0),
+                padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      space['name'] ?? space['title'] ?? 'Space',
-                      style: const TextStyle(
+                      space['name'] ?? 'Space',
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
-                        letterSpacing: -0.5,
+                        color: darkText,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text(
-                      "KSh ${space['price']} / day",
+                      "KSh ${space['price'] ?? '0'} / day",
                       style: TextStyle(
-                        color: accentIndigo,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        color: primaryNavy,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         const Icon(
@@ -239,27 +237,17 @@ class _SpaceMapScreenState extends State<SpaceMapScreen> {
                         const Text(
                           " 4.8",
                           style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                         const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: primaryIndigo.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            "View Details",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: accentIndigo,
-                              fontWeight: FontWeight.bold,
-                            ),
+                        const Text(
+                          "Details",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.blueAccent,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],

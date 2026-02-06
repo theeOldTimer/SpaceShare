@@ -8,18 +8,14 @@ import 'package:spaceshare_project/screens/home/home_screen.dart';
 import 'package:spaceshare_project/screens/auth/welcome_screen.dart';
 
 void main() async {
-  // 1. MUST BE FIRST
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 2. Load Environment Variables
   try {
     await dotenv.load(fileName: ".env");
   } catch (e) {
     debugPrint("CRITICAL: .env file missing or failed to load! $e");
   }
 
-  // 3. Initialize Supabase correctly using variable names
-  // If dotenv fails, we fall back to the strings directly so the app still works
   final String url =
       dotenv.env['SUPABASE_URL'] ?? 'https://ytqnpjjhzawzateuubzl.supabase.co';
   final String anonKey =
@@ -28,7 +24,6 @@ void main() async {
 
   await Supabase.initialize(url: url, anonKey: anonKey);
 
-  // 4. Initialize Repositories
   final userRepository = SupabaseUserRepo();
   final propertyRepo = SupabasePropertyRepo();
   final bookingRepo = SupabaseBookingRepo();
@@ -56,6 +51,10 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Brand Colors
+    const Color primaryIndigo = Color(0xFF1A1A1A); // Dark Charcoal
+    const Color accentGold = Color(0xFFC5A358); // Gold
+
     return MultiRepositoryProvider(
       providers: [
         RepositoryProvider.value(value: userRepository),
@@ -63,17 +62,58 @@ class MyApp extends StatelessWidget {
         RepositoryProvider.value(value: bookingRepository),
       ],
       child: BlocProvider(
-        // The Bloc starts listening to Supabase Auth changes immediately here
         create: (context) => AuthenticationBloc(userRepository: userRepository),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'SpaceShare',
           theme: ThemeData.dark().copyWith(
-            primaryColor: Colors.indigoAccent,
+            primaryColor: primaryIndigo,
             scaffoldBackgroundColor: Colors.black,
             colorScheme: const ColorScheme.dark(
-              primary: Colors.indigoAccent,
-              secondary: Colors.indigoAccent,
+              primary: primaryIndigo,
+              secondary: accentGold,
+              surface: Color(0xFF1E1E1E),
+            ),
+
+            // 1. GLOBAL TEXT FIX (For inputs and general readability)
+            textTheme: const TextTheme(
+              bodyLarge: TextStyle(
+                color: Colors.white,
+              ), // Default text white for dark mode
+              bodyMedium: TextStyle(color: Colors.white70),
+            ),
+
+            // 2. GLOBAL BUTTON THEME
+            elevatedButtonTheme: ElevatedButtonThemeData(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryIndigo, // Button background
+                foregroundColor: Colors.white, // Button text color
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+
+            // 3. GLOBAL INPUT THEME (The fix for your invisible typing)
+            inputDecorationTheme: InputDecorationTheme(
+              filled: true,
+              fillColor: Colors.grey[900], // Dark background for dark mode
+              labelStyle: const TextStyle(color: Colors.white70),
+              hintStyle: const TextStyle(color: Colors.white30),
+              // This is crucial: ensures text color inside is visible
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Colors.white10),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: accentGold, width: 2),
+              ),
             ),
           ),
           home: BlocBuilder<AuthenticationBloc, AuthenticationState>(
@@ -83,12 +123,9 @@ class MyApp extends StatelessWidget {
               } else if (state.status == AuthenticationStatus.unauthenticated) {
                 return const WelcomeScreen();
               } else {
-                // This is the "Unknown" or "Loading" state during initial boot
                 return const Scaffold(
                   body: Center(
-                    child: CircularProgressIndicator(
-                      color: Colors.indigoAccent,
-                    ),
+                    child: CircularProgressIndicator(color: accentGold),
                   ),
                 );
               }

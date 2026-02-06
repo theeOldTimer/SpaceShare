@@ -7,10 +7,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../blocs/authentication_bloc/authentication_bloc.dart';
 import 'package:user_repository/user_repository.dart';
 
-// REPLICATED COLOR VARIABLES
-const Color _primaryIndigo = Color(0xFF3F51B5);
+// REPLICATED COLOR VARIABLES - Updated to High-Contrast Blue
+const Color _primaryBlue = Color(0xFF1E88E5);
 const Color _backgroundColor = Color(0xFFF8F9FA);
-const Color _textPrimary = Color(0xFF2D3436);
+const Color _textPrimary = Color(0xFF1A1A1A);
 const Color _textSecondary = Color(0xFF636E72);
 
 class ProfileScreen extends StatefulWidget {
@@ -35,7 +35,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        backgroundColor: isError ? Colors.redAccent : _primaryIndigo,
+        backgroundColor: isError ? Colors.redAccent : _primaryBlue,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
@@ -78,20 +78,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final file = File(image.path);
       final String filePath = '$userId/avatar.jpg';
 
-      await _supabase.storage.from('profiles').upload(
-            filePath,
-            file,
-            fileOptions: const FileOptions(upsert: true),
-          );
+      // Ensure the bucket name matches your Supabase Storage dashboard (usually 'profiles' or 'avatars')
+      await _supabase.storage
+          .from('profiles')
+          .upload(filePath, file, fileOptions: const FileOptions(upsert: true));
 
-      final String downloadUrl = _supabase.storage.from('profiles').getPublicUrl(filePath);
-      final timestampedUrl = '$downloadUrl?t=${DateTime.now().millisecondsSinceEpoch}';
+      final String downloadUrl = _supabase.storage
+          .from('profiles')
+          .getPublicUrl(filePath);
 
-      await _supabase.from('users').update({'picture': timestampedUrl}).eq('userId', userId);
+      final timestampedUrl =
+          '$downloadUrl?t=${DateTime.now().millisecondsSinceEpoch}';
+
+      // UPDATED: Matches your JSON structure (avatar_url and id)
+      await _supabase
+          .from('profiles')
+          .update({'avatar_url': timestampedUrl})
+          .eq('id', userId);
 
       if (mounted) {
-        context.read<AuthenticationBloc>().add(AuthenticationUserChanged(
-            (context.read<AuthenticationBloc>().state.user!).copyWith(picture: timestampedUrl)));
+        context.read<AuthenticationBloc>().add(
+          AuthenticationUserChanged(
+            (context.read<AuthenticationBloc>().state.user!).copyWith(
+              picture: timestampedUrl,
+            ),
+          ),
+        );
       }
 
       _showSnackBar("Profile photo updated!");
@@ -150,7 +162,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 controller: nameController,
                 style: const TextStyle(color: _textPrimary),
                 decoration: _inputStyle("Full Name", Icons.person_outline),
-                validator: (val) => val!.isEmpty ? "Name cannot be empty" : null,
+                validator: (val) =>
+                    val!.isEmpty ? "Name cannot be empty" : null,
               ),
               const SizedBox(height: 15),
               TextFormField(
@@ -165,7 +178,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 height: 55,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _primaryIndigo,
+                    backgroundColor: _primaryBlue,
+                    elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(15),
                     ),
@@ -178,17 +192,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         final updatedName = nameController.text.trim();
                         final updatedPhone = phoneController.text.trim();
 
-                        await _supabase.from('users').update({
-                          'name': updatedName,
-                          'phoneNumber': updatedPhone,
-                        }).eq('userId', user.userId);
+                        // UPDATED: Matches your JSON structure (full_name, phone, and id)
+                        await _supabase
+                            .from('profiles')
+                            .update({
+                              'full_name': updatedName,
+                              'phone': updatedPhone,
+                            })
+                            .eq('id', user.userId);
 
                         if (mounted) {
-                          context.read<AuthenticationBloc>().add(AuthenticationUserChanged(
-                              user.copyWith(name: updatedName, phoneNumber: updatedPhone)));
+                          context.read<AuthenticationBloc>().add(
+                            AuthenticationUserChanged(
+                              user.copyWith(
+                                name: updatedName,
+                                phoneNumber: updatedPhone,
+                              ),
+                            ),
+                          );
                         }
                         _showSnackBar("Profile updated!");
                       } catch (e) {
+                        debugPrint("Update Error: $e");
                         _showSnackBar("Update failed", isError: true);
                       } finally {
                         setState(() => _isProcessing = false);
@@ -197,7 +222,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                   child: const Text(
                     "Save Changes",
-                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -215,7 +244,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return InputDecoration(
       labelText: label,
       labelStyle: const TextStyle(color: _textSecondary),
-      prefixIcon: Icon(icon, size: 20, color: _primaryIndigo),
+      prefixIcon: Icon(icon, size: 20, color: _primaryBlue),
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
@@ -225,6 +254,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(15),
         borderSide: BorderSide(color: _textSecondary.withOpacity(0.1)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: const BorderSide(color: _primaryBlue, width: 1.5),
       ),
     );
   }
@@ -240,16 +273,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Wrap(
           children: [
             ListTile(
-              leading: const Icon(Icons.photo_library, color: _primaryIndigo),
-              title: const Text('Gallery', style: TextStyle(color: _textPrimary)),
+              leading: const Icon(Icons.photo_library, color: _primaryBlue),
+              title: const Text(
+                'Gallery',
+                style: TextStyle(color: _textPrimary),
+              ),
               onTap: () {
                 Navigator.pop(ctx);
                 _pickAndUploadImage(ImageSource.gallery, userId);
               },
             ),
             ListTile(
-              leading: const Icon(Icons.photo_camera, color: _primaryIndigo),
-              title: const Text('Camera', style: TextStyle(color: _textPrimary)),
+              leading: const Icon(Icons.photo_camera, color: _primaryBlue),
+              title: const Text(
+                'Camera',
+                style: TextStyle(color: _textPrimary),
+              ),
               onTap: () {
                 Navigator.pop(ctx);
                 _pickAndUploadImage(ImageSource.camera, userId);
@@ -271,7 +310,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: const TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.bold,
-            color: _primaryIndigo,
+            color: _primaryBlue,
             letterSpacing: 1.5,
           ),
         ),
@@ -296,15 +335,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListTile(
         onTap: onTap,
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
-        leading: Icon(icon, color: color ?? _primaryIndigo, size: 24),
+        leading: Icon(icon, color: color ?? _primaryBlue, size: 24),
         title: Text(
           title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _textPrimary),
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: _textPrimary,
+          ),
         ),
         subtitle: subtitle != null
-            ? Text(subtitle, style: const TextStyle(fontSize: 12, color: _textSecondary))
+            ? Text(
+                subtitle,
+                style: const TextStyle(fontSize: 12, color: _textSecondary),
+              )
             : null,
-        trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: _textSecondary),
+        trailing: const Icon(
+          Icons.arrow_forward_ios,
+          size: 14,
+          color: _textSecondary,
+        ),
       ),
     );
   }
@@ -320,7 +370,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Got it", style: TextStyle(color: _primaryIndigo)),
+            child: const Text("Got it", style: TextStyle(color: _primaryBlue)),
           ),
         ],
       ),
@@ -336,7 +386,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           appBar: AppBar(
             title: const Text(
               "Profile",
-              style: TextStyle(fontWeight: FontWeight.w900, color: _textPrimary, letterSpacing: 1),
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                color: _textPrimary,
+                letterSpacing: 1,
+              ),
             ),
             centerTitle: true,
             backgroundColor: _backgroundColor,
@@ -375,7 +429,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _settingsTile(
                       icon: Icons.help_center_outlined,
                       title: "Help Center",
-                      onTap: () => _showSnackBar("Support chat is coming soon!"),
+                      onTap: () =>
+                          _showSnackBar("Support chat is coming soon!"),
                     ),
                     _settingsTile(
                       icon: Icons.info_outline,
@@ -403,7 +458,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (_isProcessing)
           Container(
             color: Colors.white70,
-            child: const Center(child: CircularProgressIndicator(color: _primaryIndigo)),
+            child: const Center(
+              child: CircularProgressIndicator(color: _primaryBlue),
+            ),
           ),
       ],
     );
@@ -419,19 +476,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: _primaryIndigo, width: 2),
+                border: Border.all(color: _primaryBlue, width: 2),
               ),
               child: CircleAvatar(
                 radius: 60,
                 backgroundColor: Colors.white,
-                backgroundImage: (user.picture != null && user.picture!.isNotEmpty)
+                backgroundImage:
+                    (user.picture != null && user.picture!.isNotEmpty)
                     ? NetworkImage(user.picture!)
                     : null,
                 child: (user.picture == null || user.picture!.isEmpty)
                     ? Text(
-                        user.name.isNotEmpty ? user.name.substring(0, 1).toUpperCase() : "?",
+                        user.name.isNotEmpty
+                            ? user.name.substring(0, 1).toUpperCase()
+                            : "?",
                         style: const TextStyle(
-                            fontSize: 40, fontWeight: FontWeight.bold, color: _primaryIndigo),
+                          fontSize: 40,
+                          fontWeight: FontWeight.bold,
+                          color: _primaryBlue,
+                        ),
                       )
                     : null,
               ),
@@ -440,7 +503,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onTap: () => _showImageSourceSheet(context, user.userId),
               child: const CircleAvatar(
                 radius: 18,
-                backgroundColor: _primaryIndigo,
+                backgroundColor: _primaryBlue,
                 child: Icon(Icons.edit, size: 16, color: Colors.white),
               ),
             ),
@@ -449,17 +512,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: 20),
         Text(
           user.name,
-          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: _textPrimary),
+          style: const TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.bold,
+            color: _textPrimary,
+          ),
         ),
         const SizedBox(height: 4),
-        Text(user.email, style: const TextStyle(color: _textSecondary, fontSize: 14)),
+        Text(
+          user.email,
+          style: const TextStyle(color: _textSecondary, fontSize: 14),
+        ),
       ],
     );
   }
 
   Widget _buildSignOutButton() {
     return InkWell(
-      onTap: () => context.read<AuthenticationBloc>().add(const SignOutRequired()),
+      onTap: () =>
+          context.read<AuthenticationBloc>().add(const SignOutRequired()),
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 18),
@@ -471,7 +542,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: const Center(
           child: Text(
             "Sign Out",
-            style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 16),
+            style: TextStyle(
+              color: Colors.redAccent,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
           ),
         ),
       ),
@@ -491,7 +566,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Container(
               height: 25,
               width: 150,
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(5),
+              ),
             ),
             const SizedBox(height: 40),
             ...List.generate(
@@ -500,8 +578,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 margin: const EdgeInsets.only(bottom: 10),
                 height: 60,
                 width: double.infinity,
-                decoration:
-                    BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(15),
+                ),
               ),
             ),
           ],

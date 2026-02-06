@@ -16,27 +16,25 @@ class MyUserEntity extends Equatable {
   });
 
   /// 1. Convert Map (from Supabase/PostgreSQL) to Entity
-  /// This maps PostgreSQL snake_case columns to Dart camelCase.
   static MyUserEntity fromMap(Map<String, dynamic> data) {
     return MyUserEntity(
-      userId: data['id'] ?? '', // Primary key in your SQL script
+      userId: data['id'] ?? '',
       email: data['email'] ?? '',
-      name: data['full_name'] ?? '', // Maps from SQL 'full_name'
-      picture: data['avatar_url'], // Maps from SQL 'avatar_url'
-      phoneNumber: data['phone_number'],
+      name: data['full_name'] ?? '',
+      picture: data['avatar_url'],
+      // FIXED: Changed 'phone_number' to 'phone' to match your JSON/DB
+      phoneNumber: data['phone'],
     );
   }
 
   /// 2. Convert Entity to Map (to save into Supabase)
-  /// Use this for .insert() or .update() calls.
   Map<String, dynamic> toMap() {
     return {
       'id': userId,
       'full_name': name,
       'avatar_url': picture,
-      'phone_number': phoneNumber,
-      // Note: email is usually handled by Supabase Auth,
-      // not stored directly in the profiles table.
+      // FIXED: Changed 'phone_number' to 'phone' to match your JSON/DB
+      'phone': phoneNumber,
     };
   }
 

@@ -26,12 +26,14 @@ class SupabasePropertyRepo {
   /// 2. Create a new Listing (Space)
   Future<void> createProperty(Property property) async {
     try {
-      // Ensure the host_id is set to the current user before saving
+      // Ensure the host_id/owner_id is set to the current user before saving
       final userId = _supabase.auth.currentUser?.id;
       final propertyData = property.toDocument();
 
       if (userId != null) {
+        // We set both to ensure compatibility with your table structure
         propertyData['host_id'] = userId;
+        propertyData['owner_id'] = userId;
       } else {
         throw Exception("Authentication required to create a property.");
       }
@@ -44,6 +46,7 @@ class SupabasePropertyRepo {
   }
 
   /// 3. Upload Property Images to Supabase Storage
+  /// Note: Since your DB uses a single 'image_url', we return the first uploaded URL
   Future<List<String>> uploadPropertyImages(List<XFile> images) async {
     List<String> uploadedUrls = [];
     final userId = _supabase.auth.currentUser?.id;
@@ -79,7 +82,6 @@ class SupabasePropertyRepo {
         uploadedUrls.add(publicUrl);
       } catch (e) {
         debugPrint("Upload failed for ${image.name}: $e");
-        // We continue the loop so one bad image doesn't stop the whole process
       }
     }
     return uploadedUrls;
@@ -91,7 +93,8 @@ class SupabasePropertyRepo {
       final data = await _supabase
           .from('spaces')
           .select()
-          .eq('host_id', hostId);
+          // Your JSON showed both host_id and owner_id; eq('owner_id') is usually safer
+          .eq('owner_id', hostId);
 
       return (data as List).map((json) => Property.fromDocument(json)).toList();
     } catch (e) {
@@ -106,7 +109,7 @@ class SupabasePropertyRepo {
       await _supabase
           .from('spaces')
           .update(property.toDocument())
-          .eq('id', property.id);
+          .eq('id', property.propertyId); // Matches 'id' in your JSON
     } catch (e) {
       debugPrint("Error updating property: $e");
       rethrow;

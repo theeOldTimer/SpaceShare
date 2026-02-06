@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:user_repository/user_repository.dart';
 
 class CreatePropertyScreen extends StatefulWidget {
   const CreatePropertyScreen({super.key});
@@ -16,8 +15,8 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
   final _formKey = GlobalKey<FormState>();
   final SupabaseClient _supabase = Supabase.instance.client;
 
-  // Airy & Professional Theme Colors
-  final Color _accentColor = Colors.indigoAccent;
+  // Consistent High-Contrast Blue Theme
+  final Color _accentColor = const Color(0xFF1E88E5);
   final Color _bgLight = Colors.white;
   final Color _textMain = const Color(0xFF1A1A1A);
   final Color _textSecondary = Colors.black54;
@@ -103,14 +102,13 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
       final String propertyId = 'prop_${DateTime.now().millisecondsSinceEpoch}';
       List<String> imageUrls = await _uploadImagesToSupabase(propertyId);
 
-      // Constructing data manually to ensure it matches the airy "spaces" table structure
       final Map<String, dynamic> propertyData = {
         'id': propertyId,
         'owner_id': user.id,
         'title': _nameController.text.trim(),
         'description': _descriptionController.text.trim(),
         'price': int.tryParse(_priceController.text.trim()) ?? 0,
-        'image_url': imageUrls.first, // Primary image
+        'image_url': imageUrls.first,
         'category': _selectedType,
         'location': _locationController.text.trim(),
         'created_at': DateTime.now().toIso8601String(),
@@ -149,15 +147,16 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
           "LIST A SPACE",
           style: TextStyle(
             fontWeight: FontWeight.w900,
-            color: _accentColor,
-            letterSpacing: 1.5,
+            color: Colors.white,
+            letterSpacing: 2,
+            fontSize: 18,
           ),
         ),
-        backgroundColor: Colors.white,
-        elevation: 0,
+        backgroundColor: _accentColor,
+        elevation: 2,
         centerTitle: true,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
-        iconTheme: IconThemeData(color: _textMain),
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Stack(
         children: [_buildForm(), if (_isSaving) _buildLoadingOverlay()],
@@ -368,7 +367,11 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
               child: CircleAvatar(
                 radius: 12,
                 backgroundColor: Colors.white.withOpacity(0.9),
-                child: Icon(Icons.close, size: 14, color: Colors.redAccent),
+                child: const Icon(
+                  Icons.close,
+                  size: 14,
+                  color: Colors.redAccent,
+                ),
               ),
             ),
           ),
@@ -385,7 +388,8 @@ class _CreatePropertyScreenState extends State<CreatePropertyScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: _accentColor,
           foregroundColor: Colors.white,
-          elevation: 0,
+          elevation: 2,
+          shadowColor: _accentColor.withOpacity(0.3),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(15),
           ),

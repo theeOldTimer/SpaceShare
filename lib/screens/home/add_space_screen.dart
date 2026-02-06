@@ -3,11 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 
 class AddSpaceScreen extends StatefulWidget {
   final String imagePath;
+  final LatLng? location; // Added to receive location from HomeScreen
 
-  const AddSpaceScreen({super.key, required this.imagePath});
+  const AddSpaceScreen({
+    super.key,
+    required this.imagePath,
+    this.location, // Made optional so it doesn't break other flows
+  });
 
   @override
   State<AddSpaceScreen> createState() => _AddSpaceScreenState();
@@ -15,12 +21,11 @@ class AddSpaceScreen extends StatefulWidget {
 
 class _AddSpaceScreenState extends State<AddSpaceScreen> {
   final _formKey = GlobalKey<FormState>();
-  GoogleMapController? _mapController;
 
-  // Colors - Consistent with our New Theme
-  final Color _primaryIndigo = const Color(0xFF3F51B5);
+  // Colors
+  final Color _primaryBlue = const Color(0xFF1E88E5);
   final Color _backgroundColor = const Color(0xFFF8F9FA);
-  final Color _textPrimary = const Color(0xFF2D3436);
+  final Color _textPrimary = const Color(0xFF1A1A1A);
   final Color _textSecondary = const Color(0xFF636E72);
 
   // Controllers
@@ -30,8 +35,9 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
 
   // State Variables
   String _selectedType = 'Office';
-  LatLng _selectedLocation = const LatLng(-1.286389, 36.817223);
+  LatLng? _selectedLocation;
   bool _isUploading = false;
+  bool _isGettingLocation = false;
   double _uploadProgress = 0;
 
   final SupabaseClient _supabase = Supabase.instance.client;
@@ -46,6 +52,13 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     'Other',
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    // Initialize the selected location if passed from the previous screen
+    _selectedLocation = widget.location;
+  }
+
   InputDecoration _buildInputDecoration(
     String label, {
     IconData? icon,
@@ -54,11 +67,12 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     return InputDecoration(
       labelText: label,
       prefixIcon: icon != null
-          ? Icon(icon, color: _primaryIndigo, size: 22)
+          ? Icon(icon, color: _primaryBlue, size: 22)
           : null,
       prefixText: prefixText,
-      prefixStyle: TextStyle(color: _textPrimary, fontSize: 16),
+      prefixStyle: const TextStyle(color: Colors.black, fontSize: 16),
       labelStyle: TextStyle(color: _textSecondary, fontSize: 14),
+      floatingLabelStyle: TextStyle(color: _primaryBlue),
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
@@ -68,17 +82,63 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: _primaryIndigo, width: 2),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: Colors.redAccent, width: 1),
+        borderSide: BorderSide(color: _primaryBlue, width: 2),
       ),
     );
   }
 
+  Future<void> _openMapPicker() async {
+    setState(() => _isGettingLocation = true);
+
+    try {
+      LatLng initialPos;
+
+      if (_selectedLocation != null) {
+        initialPos = _selectedLocation!;
+      } else {
+        bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        if (!serviceEnabled) throw 'Location services are disabled.';
+
+        LocationPermission permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+          if (permission == LocationPermission.denied)
+            throw 'Permission denied.';
+        }
+
+        Position position = await Geolocator.getCurrentPosition();
+        initialPos = LatLng(position.latitude, position.longitude);
+      }
+
+      if (!mounted) return;
+
+      final LatLng? result = await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MapSelectionPage(initialLocation: initialPos),
+        ),
+      );
+
+      if (result != null) {
+        setState(() => _selectedLocation = result);
+      }
+    } catch (e) {
+      _showSnackBar(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _isGettingLocation = false);
+    }
+  }
+
   Future<void> _uploadSpace() async {
     if (!_formKey.currentState!.validate()) return;
+
+    if (_selectedLocation == null) {
+      _showSnackBar(
+        "Please select the space location on the map",
+        isError: true,
+      );
+      return;
+    }
 
     final user = _supabase.auth.currentUser;
     if (user == null) {
@@ -115,16 +175,17 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
         'owner_id': user.id,
         'title': _nameController.text.trim(),
         'description': _descController.text.trim(),
-        'price': int.tryParse(_priceController.text.trim()) ?? 0,
+        'price': double.tryParse(_priceController.text.trim()) ?? 0.0,
         'image_url': publicUrl,
         'category': _selectedType,
-        'latitude': _selectedLocation.latitude,
-        'longitude': _selectedLocation.longitude,
-        'location': "Nairobi, Kenya",
+        'latitude': _selectedLocation!.latitude,
+        'longitude': _selectedLocation!.longitude,
+        'location': "Pinned Location",
         'created_at': DateTime.now().toIso8601String(),
       };
 
       await _supabase.from('spaces').insert(spaceData);
+
       setState(() => _uploadProgress = 1.0);
 
       if (mounted) {
@@ -134,7 +195,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isUploading = false);
-        _showSnackBar("Upload Failed. Please try again.", isError: true);
+        _showSnackBar("Upload Failed: $e", isError: true);
       }
     }
   }
@@ -146,13 +207,13 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
+        title: const Text(
           "🚀 Success!",
-          style: TextStyle(color: _textPrimary, fontWeight: FontWeight.bold),
+          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
         ),
-        content: Text(
+        content: const Text(
           "Your space is now live.",
-          style: TextStyle(color: _textSecondary),
+          style: TextStyle(color: Colors.black87),
         ),
         actions: [
           TextButton(
@@ -163,7 +224,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
             child: Text(
               "Done",
               style: TextStyle(
-                color: _primaryIndigo,
+                color: _primaryBlue,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -178,7 +239,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
       SnackBar(
         content: Text(message),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isError ? Colors.redAccent : _primaryIndigo,
+        backgroundColor: isError ? Colors.redAccent : _primaryBlue,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
@@ -189,7 +250,6 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     _nameController.dispose();
     _priceController.dispose();
     _descController.dispose();
-    _mapController?.dispose();
     super.dispose();
   }
 
@@ -198,15 +258,18 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
     return Scaffold(
       backgroundColor: _backgroundColor,
       appBar: AppBar(
-        title: Text(
-          "New Listing",
-          style: TextStyle(fontWeight: FontWeight.w800, color: _textPrimary),
+        title: const Text(
+          "NEW LISTING",
+          style: TextStyle(
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+            letterSpacing: 2,
+            fontSize: 18,
+          ),
         ),
-        backgroundColor: Colors.white,
-        elevation: 0.5,
+        backgroundColor: _primaryBlue,
         centerTitle: true,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
-        iconTheme: IconThemeData(color: _textPrimary),
+        iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Stack(
         children: [
@@ -217,19 +280,11 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Image Preview Card
                   Container(
-                    height: 220,
+                    height: 200,
                     width: double.infinity,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
-                          blurRadius: 15,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
                       image: DecorationImage(
                         image: FileImage(File(widget.imagePath)),
                         fit: BoxFit.cover,
@@ -237,7 +292,6 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     ),
                   ),
                   const SizedBox(height: 30),
-
                   Text(
                     "Space Details",
                     style: TextStyle(
@@ -247,10 +301,9 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   TextFormField(
                     controller: _nameController,
-                    style: TextStyle(color: _textPrimary),
+                    style: const TextStyle(color: Colors.black),
                     decoration: _buildInputDecoration(
                       'Listing Title',
                       icon: Icons.title_rounded,
@@ -258,13 +311,20 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     validator: (val) => val!.isEmpty ? 'Enter a title' : null,
                   ),
                   const SizedBox(height: 16),
-
                   DropdownButtonFormField(
                     value: _selectedType,
                     dropdownColor: Colors.white,
-                    style: TextStyle(color: _textPrimary),
+                    style: const TextStyle(color: Colors.black, fontSize: 16),
                     items: _propertyTypes
-                        .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                        .map(
+                          (t) => DropdownMenuItem(
+                            value: t,
+                            child: Text(
+                              t,
+                              style: const TextStyle(color: Colors.black),
+                            ),
+                          ),
+                        )
                         .toList(),
                     onChanged: (val) =>
                         setState(() => _selectedType = val as String),
@@ -274,10 +334,9 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   TextFormField(
                     controller: _priceController,
-                    style: TextStyle(color: _textPrimary),
+                    style: const TextStyle(color: Colors.black),
                     keyboardType: TextInputType.number,
                     decoration: _buildInputDecoration(
                       'Price (Daily)',
@@ -287,10 +346,9 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     validator: (val) => val!.isEmpty ? 'Enter a price' : null,
                   ),
                   const SizedBox(height: 16),
-
                   TextFormField(
                     controller: _descController,
-                    style: TextStyle(color: _textPrimary),
+                    style: const TextStyle(color: Colors.black),
                     maxLines: 3,
                     decoration: _buildInputDecoration(
                       'Description',
@@ -300,9 +358,8 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                         val!.isEmpty ? 'Enter a description' : null,
                   ),
                   const SizedBox(height: 30),
-
                   Text(
-                    "Pin Location",
+                    "Location",
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -310,62 +367,66 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  Container(
-                    height: 250,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: Colors.white, width: 4),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
-                          blurRadius: 10,
+                  InkWell(
+                    onTap: _isGettingLocation ? null : _openMapPicker,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 18,
+                        horizontal: 20,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: _selectedLocation != null
+                              ? _primaryBlue
+                              : const Color(0xFFE0E0E0),
+                          width: _selectedLocation != null ? 2 : 1,
                         ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Stack(
+                      ),
+                      child: Row(
                         children: [
-                          GoogleMap(
-                            initialCameraPosition: CameraPosition(
-                              target: _selectedLocation,
-                              zoom: 15,
-                            ),
-                            onMapCreated: (controller) =>
-                                _mapController = controller,
-                            myLocationEnabled: true,
-                            zoomControlsEnabled: false,
-                            onCameraMove: (position) =>
-                                _selectedLocation = position.target,
-                          ),
-                          const IgnorePointer(
-                            child: Center(
-                              child: Padding(
-                                padding: EdgeInsets.only(bottom: 35),
-                                child: Icon(
-                                  Icons.location_on,
-                                  size: 45,
-                                  color: Colors.redAccent,
-                                ),
+                          _isGettingLocation
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF1E88E5),
+                                  ),
+                                )
+                              : Icon(Icons.map_outlined, color: _primaryBlue),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              _isGettingLocation
+                                  ? "Fetching GPS..."
+                                  : (_selectedLocation == null
+                                        ? "Tap to select location on map"
+                                        : "Location Pinned: ${_selectedLocation!.latitude.toStringAsFixed(4)}, ${_selectedLocation!.longitude.toStringAsFixed(4)}"),
+                              style: TextStyle(
+                                color: _selectedLocation == null
+                                    ? _textSecondary
+                                    : Colors.black,
+                                fontWeight: _selectedLocation == null
+                                    ? FontWeight.normal
+                                    : FontWeight.bold,
                               ),
                             ),
                           ),
+                          if (_selectedLocation != null && !_isGettingLocation)
+                            const Icon(Icons.check_circle, color: Colors.green),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 40),
-
-                  // Submit Button
                   SizedBox(
                     width: double.infinity,
                     height: 60,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _primaryIndigo,
-                        elevation: 4,
-                        shadowColor: _primaryIndigo.withOpacity(0.4),
+                        backgroundColor: _primaryBlue,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
                         ),
@@ -386,7 +447,6 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
               ),
             ),
           ),
-
           if (_isUploading)
             Container(
               color: Colors.white.withOpacity(0.9),
@@ -396,7 +456,7 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                   children: [
                     CircularProgressIndicator(
                       value: _uploadProgress,
-                      color: _primaryIndigo,
+                      color: _primaryBlue,
                     ),
                     const SizedBox(height: 24),
                     Text(
@@ -410,6 +470,98 @@ class _AddSpaceScreenState extends State<AddSpaceScreen> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class MapSelectionPage extends StatefulWidget {
+  final LatLng initialLocation;
+  const MapSelectionPage({super.key, required this.initialLocation});
+
+  @override
+  State<MapSelectionPage> createState() => _MapSelectionPageState();
+}
+
+class _MapSelectionPageState extends State<MapSelectionPage> {
+  late LatLng _currentCenter;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentCenter = widget.initialLocation;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          "PIN SPACE LOCATION",
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        backgroundColor: const Color(0xFF1E88E5),
+        iconTheme: const IconThemeData(color: Colors.white),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.check, size: 28),
+            onPressed: () => Navigator.pop(context, _currentCenter),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Stack(
+        children: [
+          GoogleMap(
+            initialCameraPosition: CameraPosition(
+              target: _currentCenter,
+              zoom: 16,
+            ),
+            onCameraMove: (pos) => _currentCenter = pos.target,
+            myLocationEnabled: true,
+            myLocationButtonEnabled: true,
+          ),
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: 38),
+              child: Icon(Icons.location_on, color: Colors.redAccent, size: 50),
+            ),
+          ),
+          Positioned(
+            bottom: 30,
+            left: 20,
+            right: 20,
+            child: Card(
+              elevation: 4,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, color: Colors.blue),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        "Move the map to align the pin with your space, then tap the checkmark.",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

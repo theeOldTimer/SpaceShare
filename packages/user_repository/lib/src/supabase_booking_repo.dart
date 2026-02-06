@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 // FIX Line 2: Using the direct path to the model as seen in your previous repository structure
-import 'package:user_repository/src/models/booking.dart'; 
+import 'package:user_repository/src/models/booking.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'; 
 
 class SupabaseBookingRepo {
   // FIX Line 6: Reference the client directly

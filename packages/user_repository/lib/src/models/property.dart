@@ -1,10 +1,10 @@
 class Property {
   final String propertyId;
   final String ownerId;
-  final String name;
+  final String name; // This will map to 'title' in the DB
   final String description;
   final String price;
-  final List<String> imageUrls;
+  final String imageUrl; // Adjusted from List<String> to String to match your JSON
 
   Property({
     required this.propertyId,
@@ -12,33 +12,35 @@ class Property {
     required this.name,
     required this.description,
     required this.price,
-    required this.imageUrls,
+    required this.imageUrl,
   });
 
   /// FIX: Add this getter so 'property.id' works in your Repository
   String get id => propertyId;
 
   /// Converts the Property object into a Map for Supabase
+  /// Adjusted to match your actual database column names: 'title' and 'image_url'
   Map<String, dynamic> toDocument() {
     return {
       'id': propertyId,
       'owner_id': ownerId,
-      'name': name,
+      'title': name, // Database column is 'title'
       'description': description,
       'price': price,
-      'image_urls': imageUrls,
+      'image_url': imageUrl, // Database column is 'image_url'
     };
   }
 
   /// Creates a Property object from Supabase data
+  /// Maps 'title' -> 'name' and handles the singular 'image_url'
   static Property fromDocument(Map<String, dynamic> doc) {
     return Property(
-      propertyId: doc['id'] ?? '',
-      ownerId: doc['owner_id'] ?? '',
-      name: doc['name'] ?? '',
+      propertyId: doc['id']?.toString() ?? '',
+      ownerId: doc['owner_id'] ?? doc['host_id'] ?? '',
+      name: doc['title'] ?? '', // Mapping DB 'title' to model 'name'
       description: doc['description'] ?? '',
       price: doc['price']?.toString() ?? '0',
-      imageUrls: List<String>.from(doc['image_urls'] ?? []),
+      imageUrl: doc['image_url']?.toString() ?? '', // Mapping DB singular string
     );
   }
 
@@ -52,7 +54,7 @@ class Property {
     String? name,
     String? description,
     String? price,
-    List<String>? imageUrls,
+    String? imageUrl,
   }) {
     return Property(
       propertyId: propertyId ?? this.propertyId,
@@ -60,7 +62,7 @@ class Property {
       name: name ?? this.name,
       description: description ?? this.description,
       price: price ?? this.price,
-      imageUrls: imageUrls ?? this.imageUrls,
+      imageUrl: imageUrl ?? this.imageUrl,
     );
   }
 }

@@ -17,13 +17,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
   final Set<String> _selectedIds = {};
 
   // Color Palette
-  final Color _primaryColor = const Color(0xFF3F51B5); // Deep Indigo
-  final Color _backgroundColor = const Color(0xFFF8F9FA); // Off-white
-  final Color _textPrimary = const Color(0xFF2D3436); // Charcoal
-  final Color _textSecondary = const Color(0xFF636E72); // Slate Grey
+  final Color _primaryBlue = const Color(0xFF1E88E5);
+  final Color _backgroundColor = const Color(0xFFF8F9FA);
+  final Color _textPrimary = const Color(0xFF1A1A1A);
+  final Color _textSecondary = const Color(0xFF636E72);
 
   void _toggleSelection(String id) {
-    HapticFeedback.lightImpact(); // Added for a premium feel
+    HapticFeedback.lightImpact();
     setState(() {
       if (_selectedIds.contains(id)) {
         _selectedIds.remove(id);
@@ -54,7 +54,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text("Successfully removed"),
-            backgroundColor: _textPrimary,
+            backgroundColor: _primaryBlue,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
@@ -117,37 +117,45 @@ class _ActivityScreenState extends State<ActivityScreen> {
       child: Scaffold(
         backgroundColor: _backgroundColor,
         appBar: AppBar(
-          backgroundColor: Colors.white,
-          elevation: 0.5, // Subtle shadow for separation
-          systemOverlayStyle:
-              SystemUiOverlayStyle.dark, // Makes status bar icons visible
+          elevation: 2,
+          backgroundColor: _primaryBlue,
+          centerTitle: true,
+          systemOverlayStyle: SystemUiOverlayStyle.light,
+          iconTheme: const IconThemeData(color: Colors.white),
           title: Text(
             _isSelectionMode
-                ? "${_selectedIds.length} Selected"
-                : "My Activity",
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: _textPrimary,
-              fontSize: 20,
+                ? "${_selectedIds.length} SELECTED"
+                : "MY ACTIVITY",
+            style: const TextStyle(
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              letterSpacing: 2,
+              fontSize: 18,
             ),
           ),
           leading: _isSelectionMode
               ? IconButton(
-                  icon: Icon(Icons.close, color: _textPrimary),
+                  icon: const Icon(Icons.close, color: Colors.white),
                   onPressed: () => setState(() {
                     _isSelectionMode = false;
                     _selectedIds.clear();
                   }),
                 )
-              : null,
+              : IconButton(
+                  icon: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: Colors.white,
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                ),
           actions: [
             if (_isSelectionMode)
               Builder(
                 builder: (innerContext) {
                   return IconButton(
                     icon: const Icon(
-                      Icons.delete_outline_rounded,
-                      color: Colors.redAccent,
+                      Icons.delete_sweep_rounded,
+                      color: Colors.white,
                     ),
                     onPressed: () {
                       final tabIndex = DefaultTabController.of(
@@ -160,13 +168,14 @@ class _ActivityScreenState extends State<ActivityScreen> {
               ),
           ],
           bottom: TabBar(
-            indicatorColor: _primaryColor,
-            indicatorWeight: 3,
-            labelColor: _primaryColor,
-            unselectedLabelColor: _textSecondary,
+            indicatorColor: Colors.white,
+            indicatorWeight: 4,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
             labelStyle: const TextStyle(
               fontWeight: FontWeight.bold,
-              fontSize: 15,
+              fontSize: 14,
+              letterSpacing: 1,
             ),
             onTap: (index) {
               if (_isSelectionMode) {
@@ -177,8 +186,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
               }
             },
             tabs: const [
-              Tab(text: "Bookings"),
-              Tab(text: "My Listings"),
+              Tab(text: "BOOKINGS"),
+              Tab(text: "LISTINGS"),
             ],
           ),
         ),
@@ -194,6 +203,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
   Widget _buildListStream(String table, {required bool isBooking}) {
     final userId = _supabase.auth.currentUser?.id;
+    // Updated mapping: Listings use 'owner_id' to match our Property model
     final userField = isBooking ? 'user_id' : 'owner_id';
 
     return StreamBuilder<List<Map<String, dynamic>>>(
@@ -201,10 +211,10 @@ class _ActivityScreenState extends State<ActivityScreen> {
           .from(table)
           .stream(primaryKey: ['id'])
           .eq(userField, userId ?? '')
-          .order('created_at'),
+          .order('created_at', ascending: false),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(child: CircularProgressIndicator(color: _primaryColor));
+          return Center(child: CircularProgressIndicator(color: _primaryBlue));
         }
 
         final data = snapshot.data ?? [];
@@ -215,14 +225,20 @@ class _ActivityScreenState extends State<ActivityScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  isBooking ? Icons.calendar_today : Icons.storefront_outlined,
+                  isBooking
+                      ? Icons.calendar_today_rounded
+                      : Icons.maps_home_work_outlined,
                   size: 64,
                   color: _textSecondary.withOpacity(0.2),
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  isBooking ? "No bookings yet" : "No listings yet",
-                  style: TextStyle(color: _textSecondary, fontSize: 16),
+                  isBooking ? "No active bookings" : "No spaces listed yet",
+                  style: TextStyle(
+                    color: _textSecondary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ],
             ),
@@ -236,6 +252,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
             final item = data[index];
             final id = item['id'].toString();
             final isSelected = _selectedIds.contains(id);
+
+            // Unified data extraction
+            final String displayTitle =
+                item['title'] ?? item['name'] ?? 'Premium Space';
+            final String? imageUrl = item['image_url']?.toString();
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
@@ -251,16 +272,16 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? _primaryColor.withOpacity(0.05)
+                        ? _primaryBlue.withOpacity(0.08)
                         : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: isSelected ? _primaryColor : Colors.transparent,
-                      width: 1.5,
+                      color: isSelected ? _primaryBlue : Colors.transparent,
+                      width: 2,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
+                        color: Colors.black.withOpacity(0.03),
                         blurRadius: 10,
                         offset: const Offset(0, 4),
                       ),
@@ -269,21 +290,21 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   child: Row(
                     children: [
                       Container(
-                        width: 75,
-                        height: 75,
+                        width: 70,
+                        height: 70,
                         decoration: BoxDecoration(
                           color: _backgroundColor,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(15),
                         ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: item['image_url'] != null
+                          borderRadius: BorderRadius.circular(15),
+                          child: imageUrl != null && imageUrl.isNotEmpty
                               ? Image.network(
-                                  item['image_url'],
+                                  imageUrl,
                                   fit: BoxFit.cover,
                                   errorBuilder: (context, error, stackTrace) =>
                                       Icon(
-                                        Icons.broken_image,
+                                        Icons.broken_image_outlined,
                                         color: _textSecondary.withOpacity(0.3),
                                       ),
                                 )
@@ -299,22 +320,26 @@ class _ActivityScreenState extends State<ActivityScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              item['title'] ?? item['name'] ?? 'Untitled',
+                              displayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: _textPrimary,
                                 fontWeight: FontWeight.bold,
-                                fontSize: 17,
+                                fontSize: 16,
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               isBooking
-                                  ? "Date: ${item['booking_date'] ?? 'N/A'}"
+                                  ? "Date: ${item['booking_date'] ?? 'Pending'}"
                                   : "Price: KSh ${item['price']}/day",
                               style: TextStyle(
-                                color: _textSecondary,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
+                                color: isBooking
+                                    ? _primaryBlue
+                                    : _textSecondary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -323,9 +348,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       if (_isSelectionMode)
                         Icon(
                           isSelected
-                              ? Icons.check_circle
-                              : Icons.radio_button_unchecked,
-                          color: _primaryColor,
+                              ? Icons.check_circle_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          color: _primaryBlue,
                         ),
                     ],
                   ),
